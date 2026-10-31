@@ -81,7 +81,12 @@ Podgląd bez grania: `-- --shot=plik.png --at=516,447 --autoplay=1 --steps=1 --f
 
 - `data/makow_grid.png`: siatka 1074×1001 kafli (R = klasa, G = klasa podłoża, B = pokrycie budynkiem).
 - `data/buildings.json`: obrysy budynków (kafle), piętra, typ, dach.
-- `tools/`: skrypty Pythona (w kolejności: `stitch`/`solve`/`mosaic`, `classify`, `regularize`, `buildings2`), z których powstały (scalanie zrzutów, klasyfikacja kolorów; zrzutów źródłowych nie ma w repo).
+- `tools/osm_to_grid.py`: **nowy konwerter** eksportu OpenStreetMap (`.osm`/`.xml`, Overpass JSON albo GeoJSON) na `makow_grid.png` i `buildings.json`
+  w tych samych formatach. Sam dopasowuje dane do obecnej siatki (skala i przesunięcie z korelacji dróg), więc etykiety, strefy i punkt startu zostają na swoich miejscach.
+  Zapytanie Overpass Turbo dla Makowa jest w nagłówku skryptu. Wymaga: `numpy`, `opencv-python`, `scipy`, `pillow`.
+  Przykład: `python3 tools/osm_to_grid.py dane.osm --out-dir out_osm` (podgląd i raport), potem `--install` (wgrywa do `data/`, stare pliki zostają jako `*.bak`),
+  albo ręcznie z kotwicą: `--anchor lat,lon,x,y`. Samotest na danych syntetycznych: `python3 tests/osm_selftest.py`.
+- `tools/*.py` (pozostałe): stary potok ze zrzutów ekranu (`stitch`/`solve`/`mosaic`, `classify`, `regularize`, `buildings2`); zrzutów źródłowych nie ma w repo.
 
 ## Licencje i atrybucja
 
