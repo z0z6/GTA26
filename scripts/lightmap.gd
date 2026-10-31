@@ -10,7 +10,7 @@ extends Node
 ## Uzycie co klatke:  begin(srodek) -> point()/cone()... -> end()
 
 const SIZE_TILES := 64.0   # musi byc rowne LM_SIZE w shaders/common.gdshaderinc
-const PPT := 8             # pikseli mapy na kafel
+const PPT := 12            # pikseli mapy na kafel (wiecej, bo kamera jest blizej)
 const MAX_POINTS := 72
 const MAX_CONES := 28
 const TEX_POINT := 128

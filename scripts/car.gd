@@ -3,6 +3,7 @@ extends Node3D
 ## zwalnia przed przeszkodami, trabi na pieszych.
 
 const Models := preload("res://scripts/models.gd")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 var game
 var world
@@ -123,7 +124,7 @@ func _scan() -> float:
 		var ahead2 := rel2.dot(dir)
 		if ahead2 < 0.2 or ahead2 > 2.6:
 			continue
-		if absf(rel2.dot(p)) < width * 0.5 + 0.32:
+		if absf(rel2.dot(p)) < width * 0.5 + 0.32 * ScaleCfg.PEOPLE:
 			var gap := ahead2 - length * 0.5 - 0.25
 			if gap < 1.6 and honk_cd <= 0.0 and speed > 0.5:
 				honk_cd = 3.0

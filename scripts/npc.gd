@@ -3,13 +3,14 @@ extends Node3D
 ## strefy wydarzen). Osobowosc (odwaga, ciekawosc) wplywa na zachowanie.
 
 const CharacterScript := preload("res://scripts/character.gd")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 const Models := preload("res://scripts/models.gd")
 
 var game
 var pos := Vector2.ZERO
 var facing := Vector2(0, 1)
 var ch
-var radius := 0.22
+var radius := 0.22 * ScaleCfg.PEOPLE
 var state := "wander"
 var timer := 0.0
 var target := Vector2.ZERO
@@ -36,7 +37,7 @@ func setup(g, start: Vector2, rng: RandomNumberGenerator) -> void:
 	walk_speed = rng.randf_range(1.0, 1.7)
 	if kind_name == "Dziecko":
 		walk_speed *= 1.25
-		radius = 0.17
+		radius = 0.17 * ScaleCfg.PEOPLE
 	elif kind_name == "Senior":
 		walk_speed *= 0.65
 	ch = CharacterScript.new()

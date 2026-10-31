@@ -51,6 +51,9 @@ func _initialize() -> void:
 		var c: Dictionary = Models.car(bt, rng)
 		_check(c["mesh"].get_surface_count() == 1 and c["length"] > 1.0, "model auta typ %d (%s)" % [bt, c["name"]])
 	_check(Models.items().size() == 7, "przedmioty do rzucania")
+	var cfg := preload("res://scripts/scale_cfg.gd")
+	_check(cfg.ZOOM >= 1.0 and cfg.PEOPLE > 0.0, "skala realiow: ZOOM >= 1, PEOPLE > 0")
+	_check(absf(cfg.fov(24.0) - rad_to_deg(2.0 * atan(tan(deg_to_rad(12.0)) / cfg.ZOOM))) < 0.001 and cfg.fov(24.0) <= 24.0, "FOV po przyblizeniu jest wezszy")
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
 

@@ -77,6 +77,15 @@ fx.car_impact(auto, prędkość)           # nagłe zatrzymanie auta: ślad hamo
 ogłusza wierzycieli, płoszy przechodniów, zatrzymuje pobliskie auta, a trafiony własną petardą gracz dostaje 300 zł kary.
 Podgląd bez grania: `-- --shot=plik.png --at=516,447 --autoplay=1 --steps=1 --fxdemo=522,448` (wybuch i ślady w podanym miejscu).
 
+## Skala realiów (zoom i rozmiar postaci)
+
+`scripts/scale_cfg.gd` to jedyne miejsce, w którym ustawia się skalę:
+
+- `ZOOM` (domyślnie 1,5): o ile bliżej jest kamera niż w pierwotnej wersji (1,0 = jak dawniej). Zmienia FOV, nie wysokość kamery, więc rzut i wygląd budynków zostają takie same; zoom pinch/kółkiem działa w tym samym zakresie względnym.
+- `PEOPLE` (domyślnie 1,35): rozmiar postaci (gracz, wierzyciele, przechodnie) razem z kolizjami, cieniami, dymkami, rzucanymi przedmiotami oraz monetami i torbami. Auta i budynki bez zmian.
+
+Prędkości (kafle/s) nie są skalowane, więc na ekranie bohater porusza się `ZOOM` razy szybciej niż dawniej. Większa postać ma też większy hitbox (auta i wierzyciele łapią ją łatwiej).
+
 ## Dane
 
 - `data/makow_grid.png`: siatka 1074×1001 kafli (R = klasa, G = klasa podłoża, B = pokrycie budynkiem).

@@ -2,6 +2,7 @@ extends Node3D
 ## Rzucany przedmiot: lot po luku, trafia wrogow i przechodniow, budzi okolice przy ladowaniu.
 
 const G := 22.0
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 var game
 var pos := Vector2.ZERO
@@ -28,7 +29,7 @@ func setup(g, start: Vector2, target: Vector2, it: Dictionary, mat: Material) ->
 	var mi := MeshInstance3D.new()
 	mi.mesh = it["mesh"]
 	mi.material_override = mat
-	mi.scale = Vector3.ONE * 1.6
+	mi.scale = Vector3.ONE * 1.6 * ScaleCfg.PEOPLE
 	add_child(mi)
 	spin = game.rng.randf_range(8.0, 18.0)
 	_sync()
@@ -55,12 +56,12 @@ func tick(delta: float) -> void:
 		return
 	if h < 1.0:
 		for e in game.enemies:
-			if pos.distance_to(e.pos) < 0.55:
+			if pos.distance_to(e.pos) < 0.55 * ScaleCfg.PEOPLE:
 				game.on_projectile_hit_enemy(e, item, from_pos)
 				alive = false
 				return
 		for n in game.npcs:
-			if pos.distance_to(n.pos) < 0.45:
+			if pos.distance_to(n.pos) < 0.45 * ScaleCfg.PEOPLE:
 				game.on_projectile_hit_npc(n, item, from_pos)
 				alive = false
 				return

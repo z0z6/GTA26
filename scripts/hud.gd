@@ -6,6 +6,7 @@ extends Control
 
 const FONT_DISPLAY: Font = preload("res://fonts/Anton-Regular.ttf")
 const FONT_UI_FILE: Font = preload("res://fonts/Oswald-Variable.ttf")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 const C_FRAME := Color(0.04, 0.07, 0.16, 0.88)
 const C_FRAME_EDGE := Color(0.55, 0.66, 0.86, 0.9)
@@ -302,12 +303,12 @@ func _draw_world_overlays() -> void:
 	var cam: Camera3D = game.cam
 	for e in game.enemies:
 		if e.say_t > 0.0 and not cam.is_position_behind(Vector3(e.pos.x, 0, e.pos.y)):
-			_bubble(_screen(e.pos, 1.0), e.say)
+			_bubble(_screen(e.pos, 1.0 * ScaleCfg.PEOPLE), e.say)
 	for n in game.npcs:
 		if n.say_t > 0.0:
-			_bubble(_screen(n.pos, 0.9), n.say, true)
+			_bubble(_screen(n.pos, 0.9 * ScaleCfg.PEOPLE), n.say, true)
 	for f in game.floats:
-		var sp := _screen(f["pos"], 0.8)
+		var sp := _screen(f["pos"], 0.8 * ScaleCfg.PEOPLE)
 		var a := clampf(f["t"] / 0.4, 0.0, 1.0)
 		var col: Color = f["col"]
 		col.a = a

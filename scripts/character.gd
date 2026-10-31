@@ -2,6 +2,7 @@ extends Node3D
 ## Osadza model czlowieka z animowanymi konczynami (animacja w vertex shaderze).
 
 const OBJECT_SHADER: Shader = preload("res://shaders/object.gdshader")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 var mat: ShaderMaterial
 var mesh_i: MeshInstance3D
@@ -22,7 +23,7 @@ func setup(mesh: Mesh, sc: float, tint: Color = Color.WHITE) -> void:
 	mat.set_shader_parameter("tint", tint)
 	mesh_i.material_override = mat
 	add_child(mesh_i)
-	scale = Vector3.ONE * sc * 1.25
+	scale = Vector3.ONE * sc * 1.25 * ScaleCfg.PEOPLE
 
 
 ## speed: aktualna predkosc w kaflach/s.

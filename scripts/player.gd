@@ -3,10 +3,11 @@ extends Node3D
 
 const CharacterScript := preload("res://scripts/character.gd")
 const Models := preload("res://scripts/models.gd")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 const WALK := 4.2
 const SPRINT := 6.0
-const RADIUS := 0.28
+const RADIUS := 0.28 * ScaleCfg.PEOPLE
 
 var world
 var pos := Vector2.ZERO

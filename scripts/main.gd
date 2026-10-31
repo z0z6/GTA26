@@ -14,6 +14,7 @@ const Models := preload("res://scripts/models.gd")
 const MeshBuilder := preload("res://scripts/mesh_builder.gd")
 const CharacterScript := preload("res://scripts/character.gd")
 const LightMapScript := preload("res://scripts/lightmap.gd")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 const PostFxScript := preload("res://scripts/postfx.gd")
 const EffectsScript := preload("res://scripts/effects.gd")
 const SHADOW_SHADER: Shader = preload("res://shaders/shadow.gdshader")
@@ -69,7 +70,7 @@ var joy_active := false
 var joy_origin := Vector2.ZERO
 var joy_pos := Vector2.ZERO
 var _next_item := 0
-var _fov_target := FOV_DEFAULT
+var _fov_target := ScaleCfg.fov(FOV_DEFAULT)
 var _lamp_t := 0.0
 var _lamp_cache: Array = []
 var _cam_pos := Vector2.ZERO
@@ -137,7 +138,7 @@ func _ready() -> void:
 	player.setup(world, start)
 
 	cam = Camera3D.new()
-	cam.fov = FOV_DEFAULT
+	cam.fov = ScaleCfg.fov(FOV_DEFAULT)
 	cam.near = 1.0
 	cam.far = 160.0
 	cam.rotation_degrees = Vector3(-90, 0, 0)
@@ -348,7 +349,7 @@ func _ring_point(min_d: float, max_d: float, pred: Callable, tries := 120) -> Va
 	for n in tries:
 		var a := rng.randf() * TAU
 		var p: Vector2 = player.pos + Vector2.from_angle(a) * rng.randf_range(min_d, max_d)
-		if world.blocked(p, 0.3):
+		if world.blocked(p, 0.3 * ScaleCfg.PEOPLE):
 			continue
 		if pred.is_valid() and not pred.call(p):
 			continue
@@ -439,7 +440,7 @@ func _spawn_coin() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _coin_mesh
 	mi.material_override = world.obj_mat
-	mi.scale = Vector3.ONE * 1.3
+	mi.scale = Vector3.ONE * 1.3 * ScaleCfg.PEOPLE
 	add_child(mi)
 	coins.append({"pos": p, "node": mi, "ph": rng.randf() * 6.0})
 
@@ -451,7 +452,7 @@ func _spawn_bag() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _bag_mesh
 	mi.material_override = world.obj_mat
-	mi.scale = Vector3.ONE * 1.4
+	mi.scale = Vector3.ONE * 1.4 * ScaleCfg.PEOPLE
 	add_child(mi)
 	bags.append({"pos": p, "node": mi})
 
@@ -489,7 +490,7 @@ func player_throw() -> void:
 	player.ammo -= 1
 	player.throw_cd = 0.4
 	var best = null
-	var bd := 11.0
+	var bd := 11.0 / ScaleCfg.ZOOM * 1.3          # zasieg celowania dopasowany do mniejszego pola widzenia
 	for e in enemies:
 		var off: Vector2 = e.pos - player.pos
 		var d := off.length()
@@ -501,7 +502,7 @@ func player_throw() -> void:
 		target = best.pos + best.facing * best.speed_now * (bd / 13.0) * 0.8
 	var pr = ProjectileScript.new()
 	add_child(pr)
-	pr.setup(self, player.pos + player.facing * 0.3, target, it, world.obj_mat)
+	pr.setup(self, player.pos + player.facing * 0.3 * ScaleCfg.PEOPLE, target, it, world.obj_mat)
 	projectiles.append(pr)
 	stats["thrown"] += 1
 
@@ -554,7 +555,7 @@ func _drop_coin(p: Vector2) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _coin_mesh
 	mi.material_override = world.obj_mat
-	mi.scale = Vector3.ONE * 1.3
+	mi.scale = Vector3.ONE * 1.3 * ScaleCfg.PEOPLE
 	add_child(mi)
 	coins.append({"pos": p, "node": mi, "ph": rng.randf() * 6.0})
 
@@ -589,7 +590,7 @@ func on_projectile_land(p: Vector2, it: Dictionary) -> void:
 
 # ------------------------------------------------------------------ wejscie
 func zoom_by(factor: float) -> void:
-	_fov_target = clampf(_fov_target / factor, FOV_MIN, FOV_MAX)
+	_fov_target = clampf(_fov_target / factor, ScaleCfg.fov(FOV_MIN), ScaleCfg.fov(FOV_MAX))
 
 
 func _unhandled_input(ev: InputEvent) -> void:
@@ -763,7 +764,7 @@ func _update_pickups(dt: float) -> void:
 		node.position = Vector3(p.x, 0.25 + sin(time * 4.0 + c["ph"]) * 0.04, p.y)
 		node.rotation.y += dt * 3.0
 		var d := p.distance_to(player.pos)
-		if d < 0.55:
+		if d < 0.55 * ScaleCfg.PEOPLE:
 			debt -= 200.0
 			spent += 200.0
 			add_float("−200 zł", p, Color("#ffe066"), 1.1)
@@ -779,7 +780,7 @@ func _update_pickups(dt: float) -> void:
 		var p2: Vector2 = b["pos"]
 		b["node"].position = Vector3(p2.x, 0.0, p2.y)
 		var d2 := p2.distance_to(player.pos)
-		if d2 < 0.6:
+		if d2 < 0.6 * ScaleCfg.PEOPLE:
 			var n := rng.randi_range(3, 5)
 			player.ammo += n
 			add_float("+%d przedmiotów" % n, p2, Color("#ffe9a8"), 1.3)
@@ -851,7 +852,7 @@ func _update_lights(dt: float) -> void:
 	for lp in _lamp_cache:
 		lights.point(lp, 6.0, Color(1.0, 0.78, 0.42), 0.95)
 	# gracz: lagodne ciepla poswiata, zeby postac byla czytelna w ciemnosci
-	lights.point(player.pos, 6.5, Color(1.0, 0.90, 0.72), 0.7)
+	lights.point(player.pos, 6.5 / ScaleCfg.ZOOM * 1.1, Color(1.0, 0.90, 0.72), 0.7)
 	# auta: stozki reflektorow, delikatny blask pod autem i tylne swiatla (mocniejsze przy hamowaniu)
 	var cam2 := _cam_pos
 	for c in cars:
@@ -887,12 +888,12 @@ func _update_shadows() -> void:
 		var bs := Basis(Vector3.UP, yaw).scaled(Vector3(sx, 1.0, sz))
 		_shadow_mm.set_instance_transform(i, Transform3D(bs, Vector3(p.x + 0.07, 0.03, p.y + 0.1)))
 		i += 1
-	put.call(player.pos, 0.62, 0.62, 0.0)
+	put.call(player.pos, 0.62 * ScaleCfg.PEOPLE, 0.62 * ScaleCfg.PEOPLE, 0.0)
 	for e in enemies:
-		put.call(e.pos, 0.64, 0.64, 0.0)
+		put.call(e.pos, 0.64 * ScaleCfg.PEOPLE, 0.64 * ScaleCfg.PEOPLE, 0.0)
 	for n in npcs:
 		if n.pos.distance_squared_to(_cam_pos) < 900.0:
-			put.call(n.pos, 0.5, 0.5, 0.0)
+			put.call(n.pos, 0.5 * ScaleCfg.PEOPLE, 0.5 * ScaleCfg.PEOPLE, 0.0)
 	for c in cars:
 		if c.pos.distance_squared_to(_cam_pos) < 900.0:
 			put.call(c.pos, c.width * 1.25, c.length * 1.12, c.rotation.y)

@@ -2,6 +2,7 @@ extends Node3D
 ## Wierzyciel: scigani gracza po mapie odleglosci. Typy roznia sie szybkoscia i zachowaniem.
 
 const CharacterScript := preload("res://scripts/character.gd")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 const Models := preload("res://scripts/models.gd")
 
 const KINDS := {
@@ -22,7 +23,7 @@ var d: Dictionary
 var pos := Vector2.ZERO
 var facing := Vector2(0, 1)
 var ch
-var radius := 0.28
+var radius := 0.28 * ScaleCfg.PEOPLE
 var stun := 0.0
 var cd := 0.0
 var say := ""
@@ -41,7 +42,7 @@ func setup(g, k: String, start: Vector2, rng: RandomNumberGenerator) -> void:
 	kind = k
 	d = KINDS[k]
 	pos = start
-	radius = d["r"]
+	radius = d["r"] * ScaleCfg.PEOPLE
 	ph = rng.randf() * 6.28
 	next_say = 1.5 + rng.randf() * 4.0
 	dash_cd = 2.0 + rng.randf() * 3.0
