@@ -19,6 +19,9 @@ var ammo := 6
 var item_idx := 0
 var speed_now := 0.0
 var throw_cd := 0.0
+var weapon := "rzut"          # "rzut" (przedmioty z toreb) albo "pistolet"
+var gun_ammo := 0
+var gun_cd := 0.0
 
 
 func setup(w, start: Vector2) -> void:
@@ -40,6 +43,8 @@ func _sync() -> void:
 func tick(delta: float, dir: Vector2, sprint_held: bool) -> void:
 	if throw_cd > 0.0:
 		throw_cd -= delta
+	if gun_cd > 0.0:
+		gun_cd -= delta
 	var moving := dir.length() > 0.05
 	var sprinting := sprint_held and stamina > 0.02 and moving
 	stamina = clampf(stamina + (-0.36 if sprinting else 0.20) * delta, 0.0, 1.0)

@@ -35,6 +35,7 @@ var ph := 0.0
 var vel := Vector2.ZERO
 var speed_now := 0.0
 var label := ""
+var gun_hits := 0          # trafienia z pistoletu (po Balance.GUN_HITS wierzyciel ucieka z okolicy)
 
 
 func setup(g, k: String, start: Vector2, rng: RandomNumberGenerator) -> void:

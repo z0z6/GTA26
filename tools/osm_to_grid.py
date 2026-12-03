@@ -61,6 +61,10 @@ ROADS = {
 }
 SKIP_SERVICE = {"driveway", "parking_aisle", "drive-through"}
 WATER_LINES = {"river": 3.0, "canal": 2.5, "stream": 1.2}
+# alejki i sciezki: rysowane jako utwardzony grunt (klasa 1) tylko na terenach zielonych (parki, lasy, cmentarze),
+# zeby bylo widac uklad alejek; przy ulicach nie zmieniaja niczego (chodniki rysuje shader).
+PATHS = {"footway": 0.6, "path": 0.6, "pedestrian": 0.9, "cycleway": 0.6, "track": 0.8, "bridleway": 0.6, "steps": 0.6}
+PATH_ON = (5, 6, 11)
 
 AREA_KEYS = ("building", "landuse", "natural", "leisure", "water", "amenity", "area", "man_made",
              "place", "tourism", "historic", "military")
@@ -365,23 +369,41 @@ def draw_line(img, pts_tile, width_tiles, color):
     cv2.polylines(img, [px(pts_tile)], False, color, th, lineType=cv2.LINE_8, shift=4)
 
 
+def core_bounds(feats, margin=0.15):
+    """Zakres (minlat, minlon, maxlat, maxlon) danych, gdy plik go nie podaje (Overpass JSON, GeoJSON).
+    Overpass z `(._;>;)` dociaga cale relacje (rzeka, lasy), ktorych wezly siegaja dziesiatki km poza
+    zapytanie; srodek liczony ze wszystkich wezlow trafialby wtedy obok miasta (tak bylo z makow.osm.json:
+    wynik korelacji 0, pusta mapa). Budynki i drogi sa pobierane tylko z obszaru zapytania, wiec ich zakres
+    (bez 0,2% skrajnych wezlow) plus margines wyznacza, ktora czesc wszystkich danych brac pod uwage."""
+    allc = np.concatenate([r for f in feats for r in f.rings])
+    pts = [r for f in feats if "building" in f.tags or "highway" in f.tags for r in f.rings]
+    lo, hi = allc.min(0), allc.max(0)
+    if pts:
+        c = np.concatenate(pts)
+        clo, chi = np.percentile(c, 0.2, axis=0), np.percentile(c, 99.8, axis=0)
+        m = (chi - clo) * margin
+        lo, hi = np.maximum(lo, clo - m), np.minimum(hi, chi + m)
+    return (float(lo[1]), float(lo[0]), float(hi[1]), float(hi[0]))
+
+
 def build(feats, bounds, args, old_grid):
     H, W = args.size[1], args.size[0]
     # --- uklad lokalny ---
-    allc = np.concatenate([r for f in feats for r in f.rings])
-    lon0 = float((allc[:, 0].min() + allc[:, 0].max()) / 2)
-    lat0 = float((allc[:, 1].min() + allc[:, 1].max()) / 2)
+    if args.bbox:
+        bounds = args.bbox
+    elif not bounds:
+        bounds = core_bounds(feats)
+        print("zakres danych (bez dalekich wezlow relacji): %.4f,%.4f,%.4f,%.4f" % bounds)
+    lon0 = float((bounds[1] + bounds[3]) / 2)
+    lat0 = float((bounds[0] + bounds[2]) / 2)
     for f in feats:
         f.rings = [to_metres(r, lon0, lat0) for r in f.rings]
-    if bounds:
-        bm = to_metres(np.array([[bounds[1], bounds[0]], [bounds[3], bounds[2]]]), lon0, lat0)
-    else:
-        bm = np.array([[min(r[:, 0].min() for f in feats for r in f.rings), min(r[:, 1].min() for f in feats for r in f.rings)],
-                       [max(r[:, 0].max() for f in feats for r in f.rings), max(r[:, 1].max() for f in feats for r in f.rings)]])
+    bm = to_metres(np.array([[bounds[1], bounds[0]], [bounds[3], bounds[2]]]), lon0, lat0)
 
     # --- drogi (wspolne dla dopasowania i rasteryzacji) ---
     roads = []     # (klasa, szerokosc, pkt_m)
     wlines = []
+    plines = []    # (szerokosc, pkt_m) alejki w parkach
     for f in feats:
         if f.kind != "line":
             continue
@@ -394,9 +416,11 @@ def build(feats, bounds, args, old_grid):
                 continue
             c, wd = ROADS[hw]
             roads.append((c, wd, f.rings[0]))
+        elif hw in PATHS and t.get("tunnel") not in ("yes",) and t.get("indoor") != "yes":
+            plines.append((PATHS[hw], f.rings[0]))
         elif t.get("waterway") in WATER_LINES and t.get("tunnel") not in ("yes", "culvert"):
             wlines.append((WATER_LINES[t["waterway"]], f.rings[0]))
-    print(f"drogi: {len(roads)} odcinkow, cieki: {len(wlines)}")
+    print(f"drogi: {len(roads)} odcinkow, alejki: {len(plines)}, cieki: {len(wlines)}")
 
     # --- georeferencja ---
     mpt = args.mpt
@@ -449,6 +473,11 @@ def build(feats, bounds, args, old_grid):
             cv2.fillPoly(m, [px(tt(h)) - off], 0, lineType=cv2.LINE_8, shift=4)
         sub = gc[y0:y1, x0:x1]
         sub[m > 0] = cls
+    if plines and not args.no_paths:
+        pm = np.zeros_like(gc)
+        for wd, pts in plines:
+            draw_line(pm, tt(pts), wd, 1)
+        gc[(pm > 0) & np.isin(gc, PATH_ON)] = 1
     for wd, pts in wlines:
         draw_line(gc, tt(pts), wd, 7)
 
@@ -699,16 +728,20 @@ def main():
     ap.add_argument("--out-dir", default="out_osm")
     ap.add_argument("--old-grid", default=None, help="obecna siatka do dopasowania (domyslnie data/makow_grid.png)")
     ap.add_argument("--anchor", default=None, help="lat,lon,x,y: punkt na kafel (pomija dopasowanie)")
+    ap.add_argument("--bbox", default=None, help="minlat,minlon,maxlat,maxlon: obszar danych (domyslnie z pliku albo z zakresu budynkow i drog)")
     ap.add_argument("--mpt", type=float, default=DEFAULT_MPT, help="metrow na kafel")
     ap.add_argument("--mpt-range", type=float, default=0.06, help="zakres szukania skali (ulamek)")
     ap.add_argument("--min-area", type=float, default=1.0, help="min. powierzchnia budynku w kaflach^2")
     ap.add_argument("--size", default=f"{GRID_W}x{GRID_H}")
     ap.add_argument("--no-keep-extent", action="store_true", help="nie zachowuj obszaru 'poza mapa' ze starej siatki")
     ap.add_argument("--all-service", action="store_true", help="rysuj tez dojazdy i uliczki parkingowe")
+    ap.add_argument("--no-paths", action="store_true", help="nie rysuj alejek parkowych i sciezek lesnych")
     ap.add_argument("--install", action="store_true", help="wgraj wyniki do data/ (z kopia .bak)")
     args = ap.parse_args()
     args.size = tuple(int(v) for v in args.size.lower().split("x"))
     args.keep_extent = not args.no_keep_extent
+    if args.bbox:
+        args.bbox = tuple(float(v) for v in args.bbox.split(","))
     if args.anchor:
         a = args.anchor.split(",")
         args.anchor = (float(a[0]), float(a[1]), float(a[2]), float(a[3]))

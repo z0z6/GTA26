@@ -7,6 +7,7 @@ extends Control
 const FONT_DISPLAY: Font = preload("res://fonts/Anton-Regular.ttf")
 const FONT_UI_FILE: Font = preload("res://fonts/Oswald-Variable.ttf")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
+const Balance := preload("res://scripts/balance.gd")
 
 const C_FRAME := Color(0.04, 0.07, 0.16, 0.88)
 const C_FRAME_EDGE := Color(0.55, 0.66, 0.86, 0.9)
@@ -18,13 +19,14 @@ const C_DIALOG := Color("#e2e65c")
 const C_RED := Color("#e24b4a")
 const C_GREEN := Color("#58d058")
 const C_BLACK := Color(0, 0, 0, 0.9)
-const DEBT_MAX := 25000.0
+const DEBT_MAX := Balance.DEBT_MAX
 
 var game
 var font: Font                      # czcionka UI (Oswald, polgrube) do malych napisow i dymkow
 var btn_throw: Button
 var btn_sprint: Button
 var btn_night: Button
+var btn_weapon: Button
 var sprint_held := false
 
 var _last_ms := 0
@@ -41,7 +43,9 @@ func _ready() -> void:
 	btn_throw = _mk_button("RZUĆ", Vector2(-146, -92), Vector2(130, 72))
 	btn_sprint = _mk_button("SPRINT", Vector2(-290, -92), Vector2(130, 72))
 	btn_night = _mk_button("NOC", Vector2(-146, -170), Vector2(130, 56))
-	btn_throw.pressed.connect(func(): game.player_throw())
+	btn_weapon = _mk_button("BROŃ", Vector2(-290, -170), Vector2(130, 56))
+	btn_throw.pressed.connect(func(): game.player_attack())
+	btn_weapon.pressed.connect(func(): game.switch_weapon())
 	btn_sprint.button_down.connect(func(): sprint_held = true)
 	btn_sprint.button_up.connect(func(): sprint_held = false)
 	btn_night.pressed.connect(func(): game.toggle_night())
@@ -233,6 +237,13 @@ func _icon_item(item_name: String, c: Vector2, s: float) -> void:
 			draw_circle(Vector2(k * 0.16, -k * 0.2), k * 0.1, Color("#5aa0ff"))
 			draw_circle(Vector2(-k * 0.16, k * 0.2), k * 0.1, Color("#e8e060"))
 			draw_circle(Vector2(k * 0.16, k * 0.2), k * 0.1, Color("#d0d0d0"))
+		"Pistolet":
+			draw_set_transform(c, 0.0, Vector2.ONE)
+			var gun := PackedVector2Array([Vector2(-k * 0.95, -k * 0.45), Vector2(k * 0.95, -k * 0.45), Vector2(k * 0.95, -k * 0.1),
+				Vector2(-k * 0.1, -k * 0.1), Vector2(-k * 0.2, k * 0.9), Vector2(-k * 0.75, k * 0.9), Vector2(-k * 0.6, -k * 0.1), Vector2(-k * 0.95, -k * 0.1)])
+			_poly_o(gun, Color("#3a3d44"), 2.5)
+			draw_rect(Rect2(-k * 0.85, -k * 0.4, k * 1.7, k * 0.1), Color("#6a6f78"))
+			draw_arc(Vector2(-k * 0.05, k * 0.12), k * 0.22, 0.0, PI, 8, Color("#3a3d44"), 2.5)
 		"Petarda":
 			_rect_o(Rect2(-k * 0.4, -k * 0.6, k * 0.8, k * 1.5), Color("#d23a2e"), 2.0)
 			draw_rect(Rect2(-k * 0.4, -k * 0.2, k * 0.8, k * 0.2), Color("#f0e6c0"))
@@ -394,14 +405,19 @@ func _draw_hud(sz: Vector2, dt: float) -> void:
 	_txt(money, Vector2(right, 47), 38, C_MONEY, HORIZONTAL_ALIGNMENT_RIGHT, 0, FONT_DISPLAY)
 	var m := int(game.time) / 60
 	var s := int(game.time) % 60
-	_txt("ODSETKI +3,2%%/MIN  ·  CZAS %d:%02d" % [m, s], Vector2(right, 68), 13, Color(1, 1, 1, 0.92), HORIZONTAL_ALIGNMENT_RIGHT, 3)
+	var rate := ("%.1f" % (Balance.INTEREST_PER_MIN * 100.0)).replace(".", ",")
+	_txt("ODSETKI +%s%%/MIN  ·  CZAS %d:%02d" % [rate, m, s], Vector2(right, 68), 13, Color(1, 1, 1, 0.92), HORIZONTAL_ALIGNMENT_RIGHT, 3)
 	# slot przedmiotu: ikona + ilosc pod nia (jak bron i amunicja w GTA 2)
 	var item_name: String = game.next_item_name()
 	var ic := Vector2(right - 20.0, 106.0)
 	_icon_item(item_name, ic, 38.0)
-	var ammo_col := Color("#ffffff") if pl.ammo > 0 else C_RED
-	_txt(str(pl.ammo), Vector2(ic.x, 145), 24, ammo_col, HORIZONTAL_ALIGNMENT_CENTER, 5, FONT_DISPLAY)
-	_txt("RZUT: " + item_name.to_upper(), Vector2(ic.x - 32.0, 111), 14, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_RIGHT, 3)
+	var ammo: int = game.weapon_ammo()
+	var ammo_col := Color("#ffffff") if ammo > 0 else C_RED
+	_txt(str(ammo), Vector2(ic.x, 145), 24, ammo_col, HORIZONTAL_ALIGNMENT_CENTER, 5, FONT_DISPLAY)
+	var gun: bool = pl.weapon == "pistolet"
+	_txt(("BROŃ: " if gun else "RZUT: ") + item_name.to_upper(), Vector2(ic.x - 32.0, 111), 14, Color("#ffe9a8"), HORIZONTAL_ALIGNMENT_RIGHT, 3)
+	btn_throw.text = "STRZAŁ" if gun else "RZUĆ"
+	btn_weapon.text = "PRZEDMIOTY" if gun else "PISTOLET"
 
 	# ---- baner dzielnicy (zolty) ----
 	if game.district != "" and game.district_t > 0.0:
@@ -441,7 +457,7 @@ func _draw_overlay(sz: Vector2) -> void:
 	var t3 := ""
 	if game.state == "menu":
 		t1 = "Uciekaj przed windykatorem"
-		t2 = "Maków Mazowiecki: 12 480 zł długu i rosnące odsetki. Zbieraj monety, rzucaj czym popadnie."
+		t2 = "Maków Mazowiecki: %s zł długu i rosnące odsetki. Zbieraj monety, rzucaj czym popadnie albo zmień broń na pistolet (Q)." % _fmt(Balance.DEBT_START)
 		t3 = "Dotknij ekranu, kliknij lub naciśnij Enter"
 	elif game.end_msg == "win":
 		t1 = "Dług spłacony!"
@@ -449,7 +465,7 @@ func _draw_overlay(sz: Vector2) -> void:
 		t3 = "Enter lub dotknięcie, żeby zagrać jeszcze raz"
 	else:
 		t1 = "Komornik zajął wszystko"
-		t2 = "Dług przekroczył 25 000 zł po %d:%02d. Spłaciłeś %s zł." % [int(game.time) / 60, int(game.time) % 60, _fmt(game.spent)]
+		t2 = "Dług przekroczył %s zł po %d:%02d. Spłaciłeś %s zł." % [_fmt(DEBT_MAX), int(game.time) / 60, int(game.time) % 60, _fmt(game.spent)]
 		t3 = "Enter lub dotknięcie, żeby spróbować ponownie"
 	var cx := sz.x * 0.5
 	var cy := sz.y * 0.5

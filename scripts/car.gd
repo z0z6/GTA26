@@ -37,7 +37,7 @@ func setup(g, tile: Vector2i, tdir: Vector2i, btype: int, rng: RandomNumberGener
 	var mi := MeshInstance3D.new()
 	mi.mesh = m["mesh"]
 	mi.material_override = obj_mat
-	mi.scale = Vector3.ONE * 1.0
+	mi.scale = Vector3.ONE * float(m["scale"])      # realna wielkosc auta (scale_cfg.gd → REAL_CARS)
 	add_child(mi)
 	cruise = rng.randf_range(2.6, 4.2)
 	if btype == 8:

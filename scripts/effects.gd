@@ -288,6 +288,27 @@ func spark_burst(p: Vector2, count := 8, speed := 4.0, h := 0.2) -> void:
 			0.13, 0.04, Color(1.0, 0.9, 0.55, 1.0), Color(1.0, 0.35, 0.08, 0.0), 0.5, 12.0, SHAPE_SPARK, 0.08)
 
 
+## Strzal z pistoletu: blysk u wylotu, smuga pocisku i iskry w miejscu trafienia.
+## hit: "wall", "car", "body" albo "" (pudlo). Bez krwi: trafienie w postac to biala chmurka.
+func gunshot(a: Vector2, b: Vector2, hit := "") -> void:
+	var h := 0.2
+	_glow_p(Vector3(a.x, h, a.y), Vector3.ZERO, 0.09, 0.55, 0.15, Color(1.0, 0.95, 0.7, 1.0), Color(1.0, 0.6, 0.2, 0.0))
+	var n := mini(int(a.distance_to(b) / 0.08), 120)
+	for k in n:
+		var t := (k + 1.0) / (n + 1.0)
+		var q := a.lerp(b, t)
+		_glow_p(Vector3(q.x, h, q.y), Vector3.ZERO, 0.08 + t * 0.1, 0.12, 0.03, Color(1.0, 0.95, 0.65, 1.0), Color(1.0, 0.55, 0.15, 0.0))
+	_smoke_p(Vector3(a.x, h, a.y), Vector3(0, 0.5, 0), 0.6, 0.1, 0.35, Color(0.8, 0.8, 0.78, 0.35), Color(0.8, 0.8, 0.78, 0.0))
+	match hit:
+		"wall", "car":
+			spark_burst(b, 7, 3.0, h)
+			smoke_puff(b, 0.12, 0.4, 0.6, Color(0.7, 0.68, 0.64, 0.4), h)
+		"body":
+			smoke_puff(b, 0.1, 0.35, 0.5, Color(0.95, 0.95, 0.92, 0.5), 0.25)
+	if game != null and game.lights != null:
+		game.lights.flash(a, Color(1.0, 0.85, 0.5), 3.0, 0.08)
+
+
 ## Pojedyncza chmurka dymu (np. spod kol).
 func smoke_puff(p: Vector2, size := 0.5, size_end := 1.4, life := 1.0, col := Color(0.82, 0.82, 0.8, 0.35), h := 0.12) -> void:
 	var d := _rdir()

@@ -2,7 +2,8 @@ extends RefCounted
 ## Buduje siatke budynkow z wielokatow (JSON z mapy OSM): sciany, dachy plaskie i spadziste, dodatki.
 
 const MeshBuilder := preload("res://scripts/mesh_builder.gd")
-const FLOOR_H := 0.55
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
+const FLOOR_H := ScaleCfg.FLOOR_M / ScaleCfg.METRES_PER_TILE    # ok. 0,67 kafla (dawniej 0,55 = 2,4 m)
 
 const WALLS := [
 	["#e8dcc0", "#efe6cf", "#d8c9a8", "#e6d3c8", "#c9d3c6", "#dfe0d8"],   # 0 dom

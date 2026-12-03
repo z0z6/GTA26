@@ -42,6 +42,7 @@ func _initialize() -> void:
 	var nt: Vector2 = flow.next_target(far)
 	_check(flow.dist_at(far) > 0 and nt != Vector2.ZERO, "mapa odleglosci prowadzi do gracza")
 	# modele
+	var cfg := preload("res://scripts/scale_cfg.gd")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
 	for kind in ["player", "wind", "chw", "kon", "kom", "npc"]:
@@ -49,11 +50,15 @@ func _initialize() -> void:
 		_check(m["mesh"].get_surface_count() == 1, "model postaci " + kind)
 	for bt in 9:
 		var c: Dictionary = Models.car(bt, rng)
-		_check(c["mesh"].get_surface_count() == 1 and c["length"] > 1.0, "model auta typ %d (%s)" % [bt, c["name"]])
+		_check(c["mesh"].get_surface_count() == 1 and c["length"] > 0.6, "model auta typ %d (%s, %.1f m)" % [bt, c["name"], c["length"] * cfg.METRES_PER_TILE])
 	_check(Models.items().size() == 7, "przedmioty do rzucania")
-	var cfg := preload("res://scripts/scale_cfg.gd")
 	_check(cfg.ZOOM >= 1.0 and cfg.PEOPLE > 0.0, "skala realiow: ZOOM >= 1, PEOPLE > 0")
+	var person_m: float = 0.70 * 1.25 * cfg.PEOPLE * cfg.METRES_PER_TILE
+	_check(person_m > 1.6 and person_m < 1.9, "czlowiek ma realny wzrost (%.2f m)" % person_m)
 	_check(absf(cfg.fov(24.0) - rad_to_deg(2.0 * atan(tan(deg_to_rad(12.0)) / cfg.ZOOM))) < 0.001 and cfg.fov(24.0) <= 24.0, "FOV po przyblizeniu jest wezszy")
+	var bal := preload("res://scripts/balance.gd")
+	_check(bal.touch_fine(1200) == 720.0 and bal.DEBT_MAX > bal.DEBT_START and bal.INTEREST_PER_MIN < 0.032, "balans: lzejsza presja dlugu")
+	_check(bal.GUN_START_AMMO > 0 and bal.GUN_STUN > 2.4 and bal.GUN_RANGE > 4.0, "pistolet: amunicja, ogluszenie silniejsze niz petarda, zasieg")
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
 

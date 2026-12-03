@@ -3,6 +3,7 @@ extends RefCounted
 ## Konwencja: model patrzy w kierunku -Z, poczatek ukladu na ziemi, jednostka = kafel.
 
 const MeshBuilder := preload("res://scripts/mesh_builder.gd")
+const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 const SKINS := ["#f0c8a0", "#e6b48c", "#d49a72", "#b87a56", "#8a5a3c", "#f4d6b8"]
 const HAIRS := ["#1d1a17", "#3a2a1e", "#5a3a22", "#8a6a3a", "#b8a070", "#8c8c8c", "#c9c2b0"]
@@ -18,6 +19,9 @@ const CAR_DIMS := [
 	[1.50, 0.72, 0.34, 0.80], [1.70, 0.70, 0.28, 1.10], [1.65, 0.70, 0.36, 0.44], [2.30, 0.76, 0.40, 0.34],
 	[2.90, 0.80, 0.0, 0.0],
 ]
+# realna dlugosc nadwozia w metrach (Mikrus jak Maluch, osobowe jak typowe kompakty, autobus miejski 12 m);
+# model jest skalowany jednolicie, zeby miec te dlugosc (scale_cfg.gd → REAL_CARS)
+const CAR_REAL_M := [3.1, 3.9, 4.6, 4.7, 4.5, 5.4, 5.3, 8.5, 12.0]
 
 
 static func _c(h: String, a: float = 1.0) -> Color:
@@ -212,7 +216,10 @@ static func car(body_type: int, rng: RandomNumberGenerator) -> Dictionary:
 		mb.box(Vector3(sx * (hw - 0.10), 0.27, zb + 0.004), Vector3(0.10, 0.05, 0.02), _c("#d02020", 0.5))
 	mb.box(Vector3(0, 0.15, zf - 0.01), Vector3(W + 0.01, 0.07, 0.04), dark)
 	mb.box(Vector3(0, 0.15, zb + 0.01), Vector3(W + 0.01, 0.07, 0.04), dark)
-	return {"mesh": mb.to_mesh(), "length": L, "width": W,
+	var k := 1.0
+	if ScaleCfg.REAL_CARS:
+		k = ScaleCfg.m(CAR_REAL_M[body_type]) / L
+	return {"mesh": mb.to_mesh(), "length": L * k, "width": W * k, "scale": k,
 		"name": "%s %s" % [BRANDS[rng.randi() % BRANDS.size()], BODY_NAMES[body_type]]}
 
 

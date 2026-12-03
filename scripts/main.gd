@@ -15,6 +15,7 @@ const MeshBuilder := preload("res://scripts/mesh_builder.gd")
 const CharacterScript := preload("res://scripts/character.gd")
 const LightMapScript := preload("res://scripts/lightmap.gd")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
+const Balance := preload("res://scripts/balance.gd")
 const PostFxScript := preload("res://scripts/postfx.gd")
 const EffectsScript := preload("res://scripts/effects.gd")
 const SHADOW_SHADER: Shader = preload("res://shaders/shadow.gdshader")
@@ -44,7 +45,7 @@ var cam: Camera3D
 var hud
 var state := "menu"
 var time := 0.0
-var debt := 12480.0
+var debt := Balance.DEBT_START
 var spent := 0.0
 var end_msg := ""
 var banner := ""
@@ -86,7 +87,7 @@ var _auto_dir := Vector2.ZERO
 var _auto_t := 0.0
 var time_scale_test := 1.0
 var _steps := 1
-var stats := {"thrown": 0, "hits": 0, "car_fines": 0, "touches": 0}
+var stats := {"thrown": 0, "shots": 0, "hits": 0, "car_fines": 0, "touches": 0}
 
 
 func _ready() -> void:
@@ -227,7 +228,7 @@ func _mk_label(text: String, fs: int, col: Color) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = fs
-	l.pixel_size = 0.011
+	l.pixel_size = 0.011 * 1.5 / ScaleCfg.ZOOM      # napisy w swiecie: ta sama wielkosc na ekranie co przy ZOOM 1,5
 	l.modulate = col
 	l.outline_size = 14
 	l.outline_modulate = Color(1, 1, 1, 0.9)
@@ -274,7 +275,7 @@ func start_game() -> void:
 	projectiles.clear()
 	floats.clear()
 	time = 0.0
-	debt = 12480.0
+	debt = Balance.DEBT_START
 	spent = 0.0
 	wave_idx = 0
 	end_msg = ""
@@ -285,6 +286,8 @@ func start_game() -> void:
 	player.stamina = 1.0
 	player.stun = 0.0
 	player.ammo = 6
+	player.gun_ammo = Balance.GUN_START_AMMO
+	player.weapon = "rzut"
 	_next_item = rng.randi() % items.size()
 	var s: Vector2 = world.find_start(START_TILE)
 	if _autoplay <= 0.0 and player.pos.distance_to(s) > 60.0:
@@ -317,7 +320,14 @@ func next_time_of_day_name() -> String:
 
 
 func next_item_name() -> String:
+	if player != null and player.weapon == "pistolet":
+		return Balance.GUN_NAME
 	return items[_next_item]["name"]
+
+
+## Amunicja aktualnej broni (do HUD).
+func weapon_ammo() -> int:
+	return player.gun_ammo if player.weapon == "pistolet" else player.ammo
 
 
 func add_float(text: String, p: Vector2, col: Color, ttl := 1.6) -> void:
@@ -466,7 +476,7 @@ func _populate_initial() -> void:
 
 # ------------------------------------------------------------------ zdarzenia
 func on_enemy_touch(e) -> void:
-	var fine: int = e.d["fine"]
+	var fine := Balance.touch_fine(e.d["fine"])
 	debt += fine
 	shake = 0.25
 	stats["touches"] += 1
@@ -475,6 +485,114 @@ func on_enemy_touch(e) -> void:
 	for n in npcs:
 		if n.pos.distance_to(player.pos) < 5.0:
 			n.alarm(e.pos, 0.6)
+
+
+## Przycisk ataku: rzut albo strzal, zaleznie od wybranej broni.
+func player_attack() -> void:
+	if player.weapon == "pistolet":
+		player_shoot()
+	else:
+		player_throw()
+
+
+## Przelacza bron: przedmioty <-> pistolet.
+func switch_weapon() -> void:
+	if state != "play":
+		return
+	player.weapon = "pistolet" if player.weapon == "rzut" else "rzut"
+	add_float("Broń: " + next_item_name(), player.pos, Color("#ffe9a8"), 1.0)
+
+
+## Strzal z pistoletu: natychmiastowy (bez lotu), z autocelowaniem w najblizszego wierzyciela w zasiegu i widoku.
+func player_shoot() -> void:
+	if state != "play" or player.gun_cd > 0.0:
+		return
+	if player.gun_ammo <= 0:
+		player.gun_cd = 0.4
+		add_float("Brak naboi! Zbierz torbę.", player.pos, Color("#ffd2a0"))
+		return
+	player.gun_ammo -= 1
+	player.gun_cd = Balance.GUN_COOLDOWN
+	stats["shots"] += 1
+	var aim: Vector2 = player.facing
+	var bd := Balance.GUN_RANGE
+	for e in enemies:
+		var off: Vector2 = e.pos - player.pos
+		var d := off.length()
+		if d < bd and d > 0.01 and (off.normalized().dot(player.facing) > 0.2 or d < 3.0) and world.los(player.pos, e.pos):
+			bd = d
+			aim = off.normalized()
+	player.facing = aim
+	var a: Vector2 = player.pos + aim * 0.15
+	var hit_pos: Vector2 = player.pos + aim * Balance.GUN_RANGE
+	var kind := ""
+	var target = null
+	var steps := int(Balance.GUN_RANGE / 0.08)
+	for k in range(1, steps + 1):
+		var q: Vector2 = player.pos + aim * (k * 0.08)
+		if world.is_solid_at(q) and world.class_at(q) >= 12:
+			hit_pos = q
+			kind = "wall"
+			break
+		for e in enemies:
+			if q.distance_to(e.pos) < e.radius + 0.06:
+				target = e
+				kind = "enemy"
+				break
+		if target == null:
+			for n in npcs:
+				if q.distance_to(n.pos) < n.radius + 0.04:
+					target = n
+					kind = "npc"
+					break
+		if target == null:
+			for c in cars:
+				if c.overlaps(q, 0.02):
+					target = c
+					kind = "car"
+					break
+		if target != null:
+			hit_pos = q
+			break
+	fx.gunshot(a, hit_pos, "body" if kind == "enemy" or kind == "npc" else kind)
+	shake = maxf(shake, 0.08)
+	for n in npcs:
+		if n.pos.distance_to(player.pos) < Balance.GUN_NOISE_R:
+			n.alarm(player.pos, 1.2)
+	match kind:
+		"enemy":
+			_gun_hit_enemy(target)
+		"npc":
+			target.knock(player.pos)
+			debt += Balance.GUN_NPC_FINE
+			shake = maxf(shake, 0.3)
+			add_float("Strzał w przechodnia! +%s zł" % hud._fmt(Balance.GUN_NPC_FINE), target.pos, Color("#ff6b5e"), 2.2)
+		"car":
+			target.speed = 0.0
+			target.honk_cd = 2.0
+			add_float("Beeep! Moja karoseria!", target.pos, Color("#ffd23a"), 1.2)
+
+
+func _gun_hit_enemy(e) -> void:
+	e.gun_hits += 1
+	stats["hits"] += 1
+	var need: int = Balance.GUN_HITS.get(e.kind, 2)
+	if e.gun_hits >= need:
+		e.gun_hits = 0
+		e.stun = 0.0
+		for i in Balance.GUN_DROP_COINS:
+			_drop_coin(e.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.3, 0.8))
+		fx.smoke_puff(e.pos, 0.3, 1.0, 0.9, Color(0.85, 0.85, 0.82, 0.5), 0.2)
+		add_float("%s ucieka z okolicy!" % e.label, e.pos, Color("#9be58a"), 2.0)
+		relocate_enemy(e)
+		return
+	e.hit({"name": Balance.GUN_NAME, "stun": Balance.GUN_STUN, "text": "Strzelają! Ratunku!"}, player.pos)
+	var d: Vector2 = (e.pos - player.pos).normalized()
+	var np: Vector2 = e.pos + d * (Balance.GUN_PUSH - 0.7)
+	if not world.blocked(np, e.radius):
+		e.pos = np
+	lights.flash(e.pos, Color(1.0, 0.92, 0.6), 3.0, 0.3)
+	add_float("Trafiony! (%d/%d)" % [e.gun_hits, need], e.pos, Color("#9be58a"))
 
 
 func player_throw() -> void:
@@ -545,10 +663,10 @@ func _detonate(p: Vector2, it: Dictionary) -> void:
 			c.honk_cd = 2.0
 			add_float("Beeep!", c.pos, Color("#ffd23a"), 1.0)
 	if player.pos.distance_to(p) < 1.7:
-		debt += 300.0
+		debt += Balance.OWN_BLAST_FINE
 		shake = maxf(shake, 0.7)
 		player.hit_by(p, 1.2, 0.8)
-		add_float("Własna petarda! +300 zł", player.pos, Color("#ff9d5e"), 2.0)
+		add_float("Własna petarda! +%s zł" % hud._fmt(Balance.OWN_BLAST_FINE), player.pos, Color("#ff9d5e"), 2.0)
 
 
 func _drop_coin(p: Vector2) -> void:
@@ -565,8 +683,8 @@ func on_projectile_hit_npc(n, it: Dictionary, from: Vector2) -> void:
 		_detonate(n.pos, it)
 		return
 	n.knock(from)
-	debt += 300.0
-	add_float("Rzut w przechodnia! +300 zł", n.pos, Color("#ffb070"))
+	debt += Balance.NPC_THROW_FINE
+	add_float("Rzut w przechodnia! +%s zł" % hud._fmt(Balance.NPC_THROW_FINE), n.pos, Color("#ffb070"))
 
 
 func on_projectile_hit_car(c, it: Dictionary) -> void:
@@ -612,9 +730,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 				start_game()
 		elif ev.keycode == KEY_SPACE:
 			if state == "play":
-				player_throw()
+				player_attack()
 			else:
 				start_game()
+		elif ev.keycode == KEY_Q or ev.keycode == KEY_TAB:
+			switch_weapon()
 	elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
 		if state != "play":
 			if ev.pressed:
@@ -662,8 +782,8 @@ func _process(delta: float) -> void:
 		if _shot != "":
 			get_viewport().get_texture().get_image().save_png(_shot)
 		var healthy: bool = not world.blocked(player.pos, 0.2) and npcs.size() > 0 and cars.size() > 0
-		print("STAT czas=%.1f dlug=%d wrogowie=%d npc=%d auta=%d rzuty=%d trafienia=%d kary_auta=%d dotkniecia=%d chunki=%d wybuchy=%d slady=%d" % [
-			time, debt, enemies.size(), npcs.size(), cars.size(), stats["thrown"], stats["hits"], stats["car_fines"], stats["touches"], world.chunk_count(), fx.boom_count, fx.skid_count])
+		print("STAT czas=%.1f dlug=%d wrogowie=%d npc=%d auta=%d rzuty=%d strzaly=%d trafienia=%d kary_auta=%d dotkniecia=%d chunki=%d wybuchy=%d slady=%d" % [
+			time, debt, enemies.size(), npcs.size(), cars.size(), stats["thrown"], stats["shots"], stats["hits"], stats["car_fines"], stats["touches"], world.chunk_count(), fx.boom_count, fx.skid_count])
 		get_tree().quit(0 if (healthy or _autoplay <= 0.0) else 1)
 
 
@@ -690,8 +810,10 @@ func _autoplay_step(dt: float) -> void:
 		if enemies.size() > 0 and rng.randf() < 0.6:
 			var e = enemies[0]
 			_auto_dir = (player.pos - e.pos).normalized().rotated(rng.randf_range(-0.8, 0.8))
+	if rng.randf() < dt * 0.25:
+		switch_weapon()
 	if rng.randf() < dt * 0.8:
-		player_throw()
+		player_attack()
 
 
 func _update(dt: float) -> void:
@@ -704,7 +826,7 @@ func _update(dt: float) -> void:
 			wave_idx += 1
 		player.tick(dt, _read_dir(), Input.is_physical_key_pressed(KEY_SHIFT) or hud.sprint_held)
 		_update_district(dt)
-		debt += debt * 0.032 / 60.0 * dt
+		debt += debt * Balance.INTEREST_PER_MIN / 60.0 * dt
 		for e in enemies:
 			e.tick(dt)
 		_update_pickups(dt)
@@ -719,7 +841,7 @@ func _update(dt: float) -> void:
 			debt = 0.0
 			state = "over"
 			end_msg = "win"
-		elif debt >= 25000.0:
+		elif debt >= Balance.DEBT_MAX:
 			state = "over"
 			end_msg = "lose"
 	else:
@@ -765,9 +887,9 @@ func _update_pickups(dt: float) -> void:
 		node.rotation.y += dt * 3.0
 		var d := p.distance_to(player.pos)
 		if d < 0.55 * ScaleCfg.PEOPLE:
-			debt -= 200.0
-			spent += 200.0
-			add_float("−200 zł", p, Color("#ffe066"), 1.1)
+			debt -= Balance.COIN_VALUE
+			spent += Balance.COIN_VALUE
+			add_float("−%s zł" % hud._fmt(Balance.COIN_VALUE), p, Color("#ffe066"), 1.1)
 			node.queue_free()
 			coins.remove_at(i)
 			_spawn_coin()
@@ -783,7 +905,8 @@ func _update_pickups(dt: float) -> void:
 		if d2 < 0.6 * ScaleCfg.PEOPLE:
 			var n := rng.randi_range(3, 5)
 			player.ammo += n
-			add_float("+%d przedmiotów" % n, p2, Color("#ffe9a8"), 1.3)
+			player.gun_ammo += Balance.GUN_BAG_AMMO
+			add_float("+%d przedmiotów, +%d naboi" % [n, Balance.GUN_BAG_AMMO], p2, Color("#ffe9a8"), 1.3)
 			b["node"].queue_free()
 			bags.remove_at(i)
 			_spawn_bag()
@@ -799,13 +922,13 @@ func _check_car_hits() -> void:
 			continue
 		if c.hit_cd <= 0.0 and c.overlaps(player.pos, player.RADIUS):
 			c.hit_cd = 3.0
-			debt += 300.0
+			debt += Balance.CAR_FINE
 			stats["car_fines"] += 1
 			shake = 0.3
 			lights.flash(player.pos, Color(1.0, 0.45, 0.2), 4.0, 0.4)
 			fx.car_impact(c, c.speed)
 			player.hit_by(c.pos, 1.0, 0.6)
-			add_float("Mandat: potrącenie (%s)! +300 zł" % c.car_name, player.pos, Color("#ff9d5e"), 2.0)
+			add_float("Mandat: potrącenie (%s)! +%s zł" % [c.car_name, hud._fmt(Balance.CAR_FINE)], player.pos, Color("#ff9d5e"), 2.0)
 			c.speed = 0.0
 		for n in npcs:
 			if n.state != "flee" and c.overlaps(n.pos, n.radius) or (c.overlaps(n.pos, n.radius * 0.6) and c.speed > 1.2):
