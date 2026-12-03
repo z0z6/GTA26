@@ -781,7 +781,12 @@ func _process(delta: float) -> void:
 	if (_shot != "" or _autoplay > 0.0) and _frames >= 24 and (_autoplay <= 0.0 or time >= _autoplay or state == "over"):
 		if _shot != "":
 			get_viewport().get_texture().get_image().save_png(_shot)
-		var healthy: bool = not world.blocked(player.pos, 0.2) and npcs.size() > 0 and cars.size() > 0
+		# gracz nie moze tkwic w scianie: sprawdzamy jego wlasnym promieniem (przy realnej skali to ok. 0,13 kafla,
+		# wiec moze stanac blizej sciany niz dawne 0,2 kafla)
+		var stuck: bool = world.blocked(player.pos, player.RADIUS * 0.9)
+		var healthy: bool = not stuck and npcs.size() > 0 and cars.size() > 0
+		if not healthy and _autoplay > 0.0:
+			print("BLAD symulacji: gracz w scianie=%s (%.2f, %.2f), przechodnie=%d, auta=%d" % [stuck, player.pos.x, player.pos.y, npcs.size(), cars.size()])
 		print("STAT czas=%.1f dlug=%d wrogowie=%d npc=%d auta=%d rzuty=%d strzaly=%d trafienia=%d kary_auta=%d dotkniecia=%d chunki=%d wybuchy=%d slady=%d" % [
 			time, debt, enemies.size(), npcs.size(), cars.size(), stats["thrown"], stats["shots"], stats["hits"], stats["car_fines"], stats["touches"], world.chunk_count(), fx.boom_count, fx.skid_count])
 		get_tree().quit(0 if (healthy or _autoplay <= 0.0) else 1)
