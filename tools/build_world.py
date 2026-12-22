@@ -105,6 +105,20 @@ POI = {("amenity", "school"): "school", ("amenity", "college"): "school", ("amen
        ("amenity", "community_centre"): "culture", ("amenity", "cinema"): "culture", ("amenity", "theatre"): "culture", ("amenity", "bus_station"): "station", ("railway", "station"): "rail",
        ("leisure", "park"): "park", ("leisure", "playground"): "play", ("shop", "chemist"): "drug", ("shop", "cosmetics"): "drug", ("shop", "perfumery"): "drug", ("shop", "car_repair"): "garage",
        ("shop", "bicycle"): "bike", ("amenity", "fire_station"): "fire", ("tourism", "museum"): "culture", ("historic", "castle"): "castle"}
+POI.update({("amenity", "courthouse"): "office", ("office", "government"): "office", ("amenity", "bicycle_parking"): "rack", ("amenity", "pharmacy"): "pharm", ("amenity", "atm"): "atm", ("amenity", "bank"): "atm",
+            ("amenity", "charging_station"): "charge", ("amenity", "vending_machine"): "vend", ("shop", "alcohol"): "booze", ("shop", "car"): "komis", ("highway", "speed_camera"): "cam"})
+# Sieci handlowe dostaja w grze zmyslone nazwy (scripts/shops.gd). Tu tylko rozpoznanie, ktory sklep z mapy jest ktorym.
+CHAINS = (("zabka", "ropucha"), ("biedronka", "stonka"), ("dino", "zaury"), ("stokrotka", "zonkil"), ("lidl", "lidzia"), ("kaufland", "kupland"), ("netto", "brutto"), ("aldi", "baldi"), ("lewiatan", "kaszalot"),
+          ("topaz", "szmaragd"), ("groszek", "fasolka"), ("delikatesy centrum", "peryferie"), ("carrefour", "kalafior"), ("intermarche", "intermarsz"), ("odido", "oddido"), ("spolem", "razem"), ("gs ", "gees"), ("abc", "xyz"),
+          ("mila", "niemila"), ("polomarket", "polemarket"), ("eurocash", "xyz"), ("sklep polski", "razem"), ("chorten", "chochlik"), ("arhelan", "archelon"))
+
+
+def chain(t):
+    """Id zmyslonej sieci albo "sam" dla sklepu bez sieci; None, gdy to nie spozywczy."""
+    if t.get("shop") not in ("supermarket", "convenience", "grocery", "general"):
+        return None
+    n = " ".join(t.get(k, "") for k in ("brand", "name", "operator")).lower().translate(str.maketrans("ąćęłńóśźżé", "acelnoszze")) + " "
+    return next((v for k, v in CHAINS if k in n), "sam")
 
 
 def region(cid, path):
@@ -217,6 +231,7 @@ def region(cid, path):
             k = KIND.index(b)
             if k == 6 and t.get("service") in ("parking_aisle", "drive-through"):
                 continue
+        ms = int(t["maxspeed"]) if t.get("maxspeed", "").isdigit() else 0          # ograniczenie z mapy, 0 = brak danych
         wd = WIDTH[KIND[k]] * (0.72 if "_link" in (hw or "") else 1.0)
         one = t.get("oneway") in ("yes", "1") and k <= 6
         if one and k <= 2:
@@ -236,7 +251,7 @@ def region(cid, path):
                     idx.append(nid[key])
             else:
                 if len(idx) > 1:
-                    ways.append([k, wd, one, nm, idx])
+                    ways.append([k, wd, one, nm, idx, ms])
                 idx = []
     drive = lambda w: w[0] <= 6                      # noqa: E731
     cnt = collections.Counter()
@@ -267,7 +282,7 @@ def region(cid, path):
                 par[find(a)] = find(z)
     comp = collections.Counter(find(w[4][0]) for w in ways if drive(w))
     big = comp.most_common(1)[0][0]
-    ways = [w + [drive(w) and find(w[4][0]) == big] for w in ways if len(w[4]) > 1]
+    ways = [w[:5] + [drive(w) and find(w[4][0]) == big, w[5]] for w in ways if len(w[4]) > 1]
     # przenumerowanie wezlow
     used = sorted({n for w in ways for n in w[4]}); re_ = {n: i for i, n in enumerate(used)}
     ND = N0[used].astype(np.float32)
@@ -343,7 +358,9 @@ def region(cid, path):
             trees.append(q)
         for (a, b), k in POI.items():
             if t.get(a) == b:
-                raw.append([k, *q, 4.0]); break
+                raw.append([k, *q, 4.0] + ([t.get("name", "")] if k == "office" else [])); break
+        if chain(t):
+            raw.append(["disc", *q, 4.0, chain(t)])
         if "shop" in t:
             raw.append(["_s", *q, 3.0])
     pitch = []
@@ -363,7 +380,9 @@ def region(cid, path):
             if inn(c):
                 c = [round(float(c[0]), 1), round(float(c[1]), 1)]
                 for k in hit[:1]:
-                    raw.append([k, *c, round(r, 1)])
+                    raw.append([k, *c, round(r, 1)] + ([t.get("name", "")] if k == "office" else []))
+                if chain(t):
+                    raw.append(["disc", *c, round(r, 1), chain(t)])
                 if "shop" in t:
                     raw.append(["_s", *c, 3.0])
     S = np.array([r[1:3] for r in raw if r[0] == "_s"]).reshape(-1, 2); left = np.ones(len(S), bool)
@@ -428,7 +447,7 @@ def write_region(cid, meta, pk, cov, blds, ND, ways, G, lamps, trees, cross):
     sec["blk"] = put(idx.tobytes())
     # drogi: kawalki po <= 12 kafli posortowane po chunkach, zeby gra niczego nie liczyla przy wczytywaniu
     cw, ch = W // CK, H // CK; pf, pi, dc, deg = [], [], {}, np.zeros(len(ND), np.uint8); adj = collections.defaultdict(list)
-    for wi, (k, wd, one, nm, ii, dr) in enumerate(ways):
+    for wi, (k, wd, one, nm, ii, dr, _ms) in enumerate(ways):
         cum = 0.0
         for n, m in zip(ii, ii[1:]):
             a, b = ND[n].astype(float), ND[m].astype(float); L = math.dist(a, b); c = max(1, math.ceil(L / 12))
@@ -449,6 +468,7 @@ def write_region(cid, meta, pk, cov, blds, ND, ways, G, lamps, trees, cross):
         al += adj.get(n, []); st.append(len(al))
     sec["as"] = put(np.array(st, np.int32).tobytes()); sec["al"] = put(np.array(al, np.int32).reshape(-1, 3).tobytes()); sec["nd"] = put(ND.astype(np.float32).tobytes()); sec["dg"] = put(deg.tobytes())
     sec["wk"] = put(bytes(w[0] for w in ways)); sec["ww"] = put(bytes(int(round(w[1] * 100)) for w in ways)); sec["wf"] = put(bytes((1 if w[5] else 0) | (2 if w[2] else 0) for w in ways)); sec["wn"] = put(np.array([w[3] for w in ways], np.int32).tobytes())
+    sec["wv"] = put(bytes(min(200, w[6]) for w in ways))
     sec["gm"] = put(G.tobytes())
     meta["sec"] = sec; hd = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode()
     out = os.path.join(REPO, "data/regions"); os.makedirs(out, exist_ok=True)
