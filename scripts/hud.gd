@@ -4,7 +4,7 @@ extends Control
 
 const FONT_D: Font = preload("res://fonts/Anton-Regular.ttf")
 const FONT_UI_FILE: Font = preload("res://fonts/Oswald-Variable.ttf")
-const OVERVIEW: Texture2D = preload("res://data/overview.png")
+const LOGO: Texture2D = preload("res://textures/logo.webp")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 const GREEN := Color("#0b6b43")
@@ -38,6 +38,30 @@ var _route := PackedVector2Array()
 var _route_t := 0.0
 var _clicks: Array = []
 var _hp := 100.0
+var _ov: Texture2D
+var _mini: ColorRect
+var _ovk := 0.5                     # piksele podgladu na kafel
+var _border := ["", ""]
+var _border_t := 0.0
+var _zoom := 1.0
+var _route_to := Vector2.INF
+
+
+## Nowe miasto: inny podglad mapy.
+func region_changed() -> void:
+	_ov = load("res://data/regions/%s.webp" % game.world.region)
+	_ovk = 1.0 / float(game.world.meta["ov"])
+	_route = PackedVector2Array()
+	_route_to = Vector2.INF
+
+
+func border_show(a: String, b: String) -> void:
+	_border = [a, b]
+	_border_t = 4.5
+
+
+func map_wheel(d: int) -> void:
+	_zoom = clampf(_zoom * (1.5 if d > 0 else 1.0 / 1.5), 1.0, 11.4)
 
 
 func _ready() -> void:
@@ -45,6 +69,11 @@ func _ready() -> void:
 	fv.base_font = FONT_UI_FILE
 	fv.variation_opentype = {0x77676874: 560}
 	font = fv
+	_mini = ColorRect.new()
+	_mini.show_behind_parent = true
+	_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mini.visible = false
+	add_child(_mini)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_btn("fire", "OGIEŃ", Vector2(-128, -128), Vector2(104, 104))
@@ -185,16 +214,24 @@ func _scr(p: Vector2, y := 0.4) -> Vector2:
 func _draw() -> void:
 	if game == null:
 		return
+	if _ov == null:
+		region_changed()
 	var now := Time.get_ticks_msec()
 	var dt := clampf((now - _last) / 1000.0, 0.0, 0.1)
 	_last = now
-	for k in ["_msg_t", "_head_t", "_sign_t", "_car_t", "_hurt", "_wflash", "_oflash", "_rep_t"]:
+	for k in ["_msg_t", "_head_t", "_sign_t", "_car_t", "_hurt", "_wflash", "_oflash", "_rep_t", "_border_t"]:
 		set(k, maxf(0.0, get(k) - dt * (2.0 if k == "_hurt" else 1.0)))
 	var sz := size
+	_mini.visible = false
 	for id in btns:
 		btns[id].visible = game.touch and game.state == "play"
 	btns["use"].text = "WYJDŹ" if game.pcar != null else "UŻYJ"
 	btns["run"].text = "RĘCZNY" if game.pcar != null else "BIEG"
+	if game.state == "bus":
+		_bus(sz)
+		if game.fade > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.035, 0.04, clampf(game.fade, 0, 1)))
+		return
 	if game.rain > 0.05 and game.state != "map":
 		_rain(sz)
 	if game.state == "menu":
@@ -240,6 +277,11 @@ func _world_overlay() -> void:
 			for k in 3:
 				var an := Time.get_ticks_msec() / 250.0 + TAU * k / 3.0
 				_star(c + Vector2(cos(an) * 12, sin(an) * 5 - 8), 4.0, YELLOW)
+	for q in game.events.says:
+		if q["pos"].distance_squared_to(game.cam_pos) < 300.0:
+			_bubble(_scr(q["pos"], 0.5), q["text"], q["col"])
+	if not game._act_say.is_empty():
+		_bubble(_scr(game.player_pos(), 0.5), game._act_say[0], Color("#e8761f"))
 	for f in game.floats:
 		var c: Color = f["col"]
 		c.a = clampf(f["t"] / 0.4, 0.0, 1.0)
@@ -297,6 +339,35 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		var w := minf(_w(st, 15) + 20.0, 230.0)
 		_plate(Rect2(16, 190, w, 24), BLUE, 4, PAPER, 1)
 		_t(st, Vector2(26, 207), 15, PAPER)
+	if game.gmina > 0:
+		var gq: Array = game.world.gminas[game.gmina]
+		_t("gmina %s%s" % [gq[0], "" if gq[1] == "" else " (miasto na prawach powiatu)" if gq[1] == gq[0] else ", pow. " + gq[1]], Vector2(20, 231 if st != "" else 206), 12, Color(PAPER, 0.85), 0, null, 3)
+	if _border_t > 0.0:
+		var ba := clampf(_border_t / 0.5, 0, 1) * clampf((4.5 - _border_t) / 0.25, 0, 1)
+		var bw := maxf(_w(_border[0], 26), _w(_border[1], 16)) + 90.0
+		var br := Rect2(sz.x * 0.5 - bw * 0.5, 62, bw, 62)
+		_plate(br, Color(BLUE, ba), 8, Color(1, 1, 1, ba), 3)
+		_t("Inny obszar administracyjny", Vector2(sz.x * 0.5, 56), 13, Color(PAPER, ba), 1, null, 4)
+		_t(_border[0], Vector2(sz.x * 0.5, br.position.y + 33), 26, Color(1, 1, 1, ba), 1)
+		_t(_border[1], Vector2(sz.x * 0.5, br.position.y + 53), 16, Color(1, 1, 1, ba * 0.9), 1)
+	if game.wstyd > 0:
+		_t("wstyd %d  ·  %s" % [game.wstyd, game.WSTYD[game.wstyd_level()]], Vector2(sz.x - 18.0, 158), 13, Color("#ffb0d0"), 2, null, 3)
+	if game.drunk > 0.0:
+		_t("chwiejny krok: %d s" % int(game.drunk), Vector2(sz.x - 18.0, 175), 13, Color("#ffe07a"), 2, null, 3)
+	for e in game.events.today:
+		if e["on"] and e["kind"] == "mecz" and e["pos"].distance_to(game.player_pos()) < 26.0:
+			var a: String = game.events.CLUBS[game.world.region]
+			var b: String = game.events.rival(game.day)
+			var sc := "%d : %d" % e["score"]
+			var mw := _w(a, 16) + _w(b, 16) + 150.0
+			var mr2 := Rect2(clampf(sz.x * 0.5 - mw * 0.5, 470.0, maxf(470.0, sz.x - 170.0 - mw)), 14, mw, 34)
+			_plate(mr2, TAR, 6)
+			draw_rect(Rect2(mr2.position + Vector2(6, 6), Vector2(5, 22)), Color("#c8372d"))
+			draw_rect(Rect2(mr2.end - Vector2(11, 28), Vector2(5, 22)), Color("#2f62b8"))
+			_t(a, mr2.position + Vector2(18, 23), 16, PAPER)
+			_t(b, Vector2(mr2.end.x - 18, mr2.position.y + 23), 16, PAPER, 2)
+			_t(sc, Vector2(mr2.position.x + 18 + _w(a, 16) + 56, mr2.position.y + 26), 22, YELLOW, 1, FONT_D)
+			_t("%d. minuta" % game.events.minute(e), Vector2(mr2.get_center().x, 62), 12, PAPER, 1, null, 3)
 	# --- zdrowie, kamizelka, kondycja: pasy na jezdni
 	_hp = lerpf(_hp, pl.hp, minf(1.0, dt * 8.0))
 	var bx := 198.0
@@ -322,7 +393,7 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 	if game.debt > 0.0:
 		_t("dług " + fmt(game.debt) + " zł", Vector2(rx, 66), 15, Color("#ffb3a3"), 2, null, 4)
 	var hh := int(game.clock * 24.0)
-	_t("%02d:%02d" % [hh, int(fposmod(game.clock * 24.0, 1.0) * 60.0)], Vector2(rx, 84), 14, Color(PAPER, 0.85), 2, null, 3)
+	_t("%s, %02d:%02d" % [game.events.DAYS[game.day % 7], hh, int(fposmod(game.clock * 24.0, 1.0) * 60.0)], Vector2(rx, 84), 14, Color(PAPER, 0.85), 2, null, 3)
 	var W: Dictionary = game.Weapons.LIST[pl.weapon]
 	var am: int = pl.ammo.get(pl.weapon, 0)
 	var nm: String = W["name"]
@@ -364,7 +435,7 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 	if _rep_t > 0.0:
 		tf = _rep_f
 	if tf != "":
-		_rep_plate(Vector2(16, 222), tf)
+		_rep_plate(Vector2(16, 240), tf)
 	# --- zatrzymanie
 	if game.arrest > 0.05:
 		var p := _scr(pl.pos, 0.5) + Vector2(0, -52)
@@ -372,7 +443,7 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		draw_rect(Rect2(p.x - 49, p.y - 5, 98 * clampf(game.arrest / 1.5, 0, 1), 10), Color("#6d8dff"))
 		_t("ZATRZYMANIE! UCIEKAJ", p + Vector2(0, -14), 15, PAPER, 1, FONT_D, 4)
 	# --- tablica miejscowosci
-	if _sign_t > 0.0:
+	if _sign_t > 0.0 and _border_t <= 0.0:
 		var a := clampf(_sign_t / 0.5, 0, 1) * clampf((3.4 - _sign_t) / 0.25, 0, 1)
 		var w := _w(_sign, 30) + 48.0
 		var r := Rect2(sz.x * 0.5 - w * 0.5, 62, w, 48)
@@ -474,20 +545,52 @@ func _arrow(w: Vector2, col: Color) -> void:
 	_t(lab, q - dir * 30 + Vector2(0, 5), 14, PAPER, 1, null, 4)
 
 
+## Trasa liczona od nowa tylko wtedy, gdy cel sie zmienil albo gracz z niej zjechal. W innym razie skracamy juz przejechany kawalek.
+func _follow(pp: Vector2, wp: Vector2) -> void:
+	if wp == Vector2.INF:
+		_route = PackedVector2Array()
+		_route_to = wp
+		return
+	if _route.size() > 1 and _route_to.distance_to(wp) < 6.0:
+		var bd := 1e9
+		var bi := 0
+		for i in range(1, mini(_route.size(), 60)):
+			var d := Geometry2D.get_closest_point_to_segment(pp, _route[i - 1], _route[i]).distance_to(pp)
+			if d < bd:
+				bd = d
+				bi = i
+		if bd < 10.0:
+			_route = _route.slice(bi - 1)
+			_route[0] = Geometry2D.get_closest_point_to_segment(pp, _route[0], _route[1])
+			return
+	_route = game.world.roads.route(pp, wp)
+	_route_to = wp
+
+
 func _minimap(r: Rect2) -> void:
 	var pp: Vector2 = game.player_pos()
-	var span := 74.0 if game.pcar == null else 120.0                 # kafle od srodka
-	_plate(r.grow(3), INK, 9, PAPER, 2)
-	var src := Rect2((pp - Vector2(span, span)) * 0.5, Vector2(span, span))
-	draw_texture_rect_region(OVERVIEW, r, src)
+	var foot: bool = game.pcar == null
+	var span := 60.0 if foot else 130.0                              # kafle od srodka
+	if foot:                                                         # pieszo: ostra mapa z kafli, liczona w shaderze
+		_mini.material = game.world.mini_mat
+		_mini.position = r.position
+		_mini.size = r.size
+		game.world.mini_mat.set_shader_parameter("center", pp)
+		game.world.mini_mat.set_shader_parameter("span", span)
+		draw_rect(r.grow(1.5), PAPER, false, 3.0)
+	else:
+		_plate(r.grow(3), INK, 9, PAPER, 2)
+	_mini.visible = foot
+	if not foot:
+		draw_texture_rect_region(_ov, r, Rect2((pp - Vector2(span, span)) * _ovk, Vector2(span, span) * 2.0 * _ovk))
 	var k := r.size.x / (span * 2.0)
 	var put := func(w: Vector2) -> Vector2:
 		return r.get_center() + (w - pp) * k
 	_route_t -= 0.016
 	if _route_t <= 0.0:
-		_route_t = 1.2
+		_route_t = 0.8
 		var wp: Vector2 = game.missions.waypoint() if game.missions.active() else Vector2.INF
-		_route = game.world.roads.route(pp, wp) if wp != Vector2.INF else PackedVector2Array()
+		_follow(pp, wp)
 	for i in range(1, _route.size()):
 		var a: Vector2 = put.call(_route[i - 1])
 		var b: Vector2 = put.call(_route[i])
@@ -507,6 +610,13 @@ func _minimap(r: Rect2) -> void:
 		var q: Vector2 = put.call(s["pos"])
 		if r.grow(-6).has_point(q):
 			_spot_icon(q, s, 6.0)
+	for e in game.events.today:
+		var h: float = game.clock * 24.0
+		if h >= e["h0"] and h < e["h1"]:
+			var q: Vector2 = (put.call(e["pos"]) as Vector2)
+			if r.grow(-7).has_point(q):
+				_star(q, 9.0, INK)
+				_star(q, 7.0, Color("#c98cff"))
 	for v in game.vehicles:
 		if v.mode == "chase" or v.mode == "block":
 			var q: Vector2 = put.call(v.pos)
@@ -542,6 +652,15 @@ func _spot_icon(q: Vector2, s: Dictionary, r: float) -> void:
 		"kasa":
 			draw_circle(q, r, GREEN)
 			_t("K", q + Vector2(0, r * 0.75), int(r * 2.0), PAPER, 1, FONT_D)
+		"dworzec":
+			draw_rect(Rect2(q - Vector2(r, r) * 1.1, Vector2(r, r) * 2.2), PAPER)
+			draw_rect(Rect2(q - Vector2(r, r) * 0.95, Vector2(r, r) * 1.9), Color("#1f55b5"))
+			_t("D", q + Vector2(0, r * 0.75), int(r * 2.0), PAPER, 1, FONT_D)
+		"gosc":
+			draw_circle(q, r, Color("#e8761f"))
+			_t("!", q + Vector2(0, r * 0.75), int(r * 2.0), PAPER, 1, FONT_D)
+		"food", "loteria", "mowa":
+			pass
 		"pks":
 			draw_rect(Rect2(q - Vector2(r, r) * 0.55, Vector2(r, r) * 1.1), Color("#4f8be0"))
 
@@ -615,15 +734,15 @@ func _weapon_icon(id: String, c: Vector2, s: float) -> void:
 
 # ------------------------------------------------------------------ ekrany
 func _menu(sz: Vector2) -> void:
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.04, 0.05, 0.06, 0.52))
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.04, 0.05, 0.06, 0.50))
 	var c := sz * 0.5
-	var w := minf(640.0, sz.x - 40.0)
-	var r := Rect2(c.x - w * 0.5, c.y - 168, w, 150)
-	_plate(r, GREEN, 14, Color.WHITE, 5)
-	_t("SZARA STREFA", Vector2(c.x, r.position.y + 86), 74, Color.WHITE, 1, FONT_D)
-	_t("Maków Mazowiecki i okolice, 10 km dookoła Rynku", Vector2(c.x, r.position.y + 126), 20, Color(1, 1, 1, 0.92), 1)
+	var lh := minf(sz.y * 0.62, sz.x * 0.62 * LOGO.get_height() / LOGO.get_width())
+	var lw := lh * LOGO.get_width() / LOGO.get_height()
+	draw_texture_rect(LOGO, Rect2(c.x - lw * 0.5, sz.y * 0.025, lw, lh), false)
+	c.y = sz.y * 0.685
+	_t("Maków Mazowiecki, powiat makowski i siedem miast w zasięgu PKS-u", Vector2(c.x, c.y), 19, PAPER, 1, null, 5)
 	# tabliczka "koniec" jak przy wyjezdzie z miejscowosci
-	var r2 := Rect2(c.x - 230, c.y + 8, 460, 44)
+	var r2 := Rect2(c.x - 230, c.y + 14, 460, 44)
 	_plate(r2, YELLOW, 8, INK, 3)
 	var tap := "Dotknij, żeby zacząć" if game.touch else "Enter albo klik: zaczynamy"
 	_t(tap, Vector2(c.x, r2.position.y + 30), 22, Color(INK, 0.6 + 0.4 * absf(sin(Time.get_ticks_msec() / 500.0))), 1)
@@ -632,7 +751,7 @@ func _menu(sz: Vector2) -> void:
 		help = ["Lewa strona ekranu: ruch i jazda. Po prawej: ogień, użyj, bieg, broń, mapa."]
 	for i in help.size():
 		_t(help[i], Vector2(c.x, c.y + 88 + i * 24), 16, PAPER, 1, null, 4)
-	_t("Mapa: © autorzy OpenStreetMap (ODbL). Frakcje, firmy i postacie są zmyślone.", Vector2(c.x, sz.y - 16), 13, Color(PAPER, 0.8), 1, null, 3)
+	_t("Mapa: © autorzy OpenStreetMap (ODbL). Frakcje, partie, kluby i postacie są zmyślone.", Vector2(c.x, sz.y - 16), 13, Color(PAPER, 0.8), 1, null, 3)
 
 
 func _pause(sz: Vector2) -> void:
@@ -650,7 +769,7 @@ func _down(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.05, 0.05, 0.06, 0.62 * k))
 	var sor: bool = game.down_kind == "sor"
 	var a := "NA SOR" if sor else "NA DOŁEK"
-	var b := "Szpital w Makowie. Czas oczekiwania: osiem godzin, ale ciebie przyjmą od ręki." if sor else "Komenda. Broń zostaje w depozycie, portfel lżejszy, kawa niedobra."
+	var b := "Szpital. Czas oczekiwania: osiem godzin, ale ciebie przyjmą od ręki." if sor else "Komenda. Broń zostaje w depozycie, portfel lżejszy, kawa niedobra."
 	var c := sz * 0.5
 	var w := maxf(_w(b, 18) + 50.0, 420.0)
 	_plate(Rect2(c.x - w * 0.5, c.y - 70, w, 128), PAPER if sor else BLUE, 12, RED if sor else PAPER, 5)
@@ -710,6 +829,12 @@ func click(p: Vector2) -> void:
 					game.state = "play"
 				else:
 					game.buy(c[1])
+			elif game.state == "bus":
+				game.bus_skip()
+			elif c[1] is String and (c[1] as String).begins_with("zoom"):
+				map_wheel(int((c[1] as String).substr(4)))
+			elif game.state == "map" and map_mode == "bus":
+				game.bus_to(c[1])
 			elif game.state == "map" and map_mode == "pks":
 				game.pks_to(c[1][1], c[1][0])
 			return
@@ -720,37 +845,73 @@ func click(p: Vector2) -> void:
 func _map(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color("#0d0f12"))
 	_clicks.clear()
+	if sz.y < 200.0:
+		return
+	if map_mode == "bus":
+		_bus_map(sz)
+		return
 	var s := sz.y - 24.0
 	var side := maxf(0.0, sz.x - s - 36.0)
 	var r := Rect2(12, 12, s, s)
-	draw_texture_rect(OVERVIEW, r, false)
-	var k := s / float(game.world.w)
+	var W: float = game.world.w
+	var span := W / _zoom
+	var o: Vector2 = (game.player_pos() - Vector2(span, span) * 0.5).clamp(Vector2.ZERO, Vector2(W - span, W - span))
+	draw_texture_rect_region(_ov, r, Rect2(o * _ovk, Vector2(span, span) * _ovk))
+	var k := s / span
+	var at := func(p: Vector2) -> Vector2:
+		return r.position + (p - o) * k
 	for i in range(1, _route.size()):
-		draw_line(r.position + _route[i - 1] * k, r.position + _route[i] * k, YELLOW, 2.0)
+		var a: Vector2 = at.call(_route[i - 1])
+		var b: Vector2 = at.call(_route[i])
+		if r.has_point(a) and r.has_point(b):
+			draw_line(a, b, YELLOW, 2.0)
 	var mp := get_viewport().get_mouse_position()
+	var hot := []
+	var seats := {}
+	for g in game.world.gminas:
+		if g is Array:
+			seats[g[0]] = true
+	seats["Czerwonka Włościańska"] = true
+	seats["Stary Szelków"] = true
 	for p in game.world.places:
-		var q: Vector2 = r.position + p[1] * k
-		var hot := map_mode == "pks" and mp.distance_to(q) < 9.0
-		if map_mode == "pks":
-			draw_circle(q, 5.0 if not hot else 8.0, Color("#4f8be0"))
-			_clicks.append([Rect2(q - Vector2(9, 9), Vector2(18, 18)), p])
-		else:
-			draw_circle(q, 2.0, Color(PAPER, 0.7))
-		_t(p[0], q + Vector2(0, -6 if not hot else -10), 9 if not hot else 16, Color(PAPER, 0.85 if not hot else 1.0), 1, null, 3)
-	if map_mode == "pks":
-		var q0: Vector2 = game.world.place_pos("Rynek")
-		var q: Vector2 = r.position + q0 * k
-		draw_circle(q, 7.0, Color("#4f8be0"))
-		_clicks.append([Rect2(q - Vector2(12, 12), Vector2(24, 24)), ["Maków Mazowiecki", q0]])
+		var q: Vector2 = at.call(p[1])
+		if not r.grow(-4).has_point(q):
+			continue
+		var big: bool = seats.has(p[0]) or p[2] == "town" or p[2] == "city"
+		if map_mode == "pks" and (hot.is_empty() or mp.distance_to(q) < mp.distance_to(hot[0])):
+			hot = [q, p]
+		draw_circle(q, 4.0 if big else 2.0, Color("#4f8be0") if map_mode == "pks" else Color(PAPER, 0.8 if big else 0.5))
+		if big or (_zoom > 2.8 and p[2] == "village") or _zoom > 5.0:
+			_t(p[0], q + Vector2(0, -6), 13 if big else 10, Color(PAPER, 1.0 if big else 0.8), 1, null, 3)
+	if map_mode == "pks" and not hot.is_empty() and mp.distance_to(hot[0]) < 26.0:
+		draw_circle(hot[0], 8.0, YELLOW)
+		_t(hot[1][0], hot[0] + Vector2(0, -12), 19, YELLOW, 1, null, 5)
+		_clicks.append([Rect2(mp - Vector2(26, 26), Vector2(52, 52)), hot[1]])
 	for sp in game.spots:
-		if sp["kind"] != "pks" and (sp["kind"] == "board" or map_mode == "map"):
-			_spot_icon(r.position + sp["pos"] * k, sp, 5.0)
+		if sp["kind"] != "pks" and (map_mode == "map" or sp["kind"] == "dworzec") and (_zoom > 2.0 or sp["kind"] in ["board", "dworzec"]):
+			var q: Vector2 = at.call(sp["pos"])
+			if r.has_point(q):
+				_spot_icon(q, sp, 5.0)
+	for e in game.events.today:
+		var q: Vector2 = at.call(e["pos"])
+		if r.has_point(q):
+			_star(q, 10.0, INK)
+			_star(q, 8.0, Color("#c98cff"))
+			if _zoom > 2.0:
+				_t("%s %d-%d" % [e["name"], int(e["h0"]), int(e["h1"])], q + Vector2(0, 22), 13, Color("#e6c8ff"), 1, null, 4)
 	if game.missions.active() and game.missions.waypoint() != Vector2.INF:
-		var q: Vector2 = r.position + game.missions.waypoint() * k
-		draw_arc(q, 9.0 + 3.0 * sin(Time.get_ticks_msec() / 200.0), 0, TAU, 24, YELLOW, 3.0)
-	var me: Vector2 = r.position + game.player_pos() * k
+		var q: Vector2 = at.call(game.missions.waypoint())
+		draw_arc(q.clamp(r.position, r.end), 9.0 + 3.0 * sin(Time.get_ticks_msec() / 200.0), 0, TAU, 24, YELLOW, 3.0)
+	var me: Vector2 = at.call(game.player_pos())
 	draw_circle(me, 6.0, INK)
 	draw_circle(me, 4.0, Color.WHITE)
+	_t("Kółko myszy albo + i −: powiększenie", r.position + Vector2(10, r.size.y - 10), 13, Color(PAPER, 0.8), 0, null, 3)
+	if game.touch:
+		for i in 2:
+			var b := Rect2(r.end.x - 56, r.position.y + 10 + i * 54, 46, 46)
+			_plate(b, TAR, 8, PAPER, 2)
+			_t("+" if i == 0 else "−", b.get_center() + Vector2(0, 11), 30, PAPER, 1, FONT_D)
+			_clicks.push_front([b, "zoom%d" % (1 if i == 0 else -1)])
 	# prawa kolumna: frakcje
 	if side < 200.0:
 		return
@@ -763,7 +924,9 @@ func _map(sz: Vector2) -> void:
 			y += 22.0
 			_t(l, Vector2(x, y), 16, PAPER)
 		return
-	var row := (sz.y - 90.0) / 8.0
+	var row := (sz.y - 150.0) / 8.0
+	_t("Dziś: " + ("nic szczególnego" if game.events.today.is_empty() else ", ".join(game.events.today.map(func(e): return "%s %d:%02d-%d:%02d" % [e["name"], int(e["h0"]), int(fposmod(e["h0"], 1.0) * 60), int(e["h1"]) % 24, int(fposmod(e["h1"], 1.0) * 60)]))), Vector2(x, y + 14), 14, Color("#e6c8ff"))
+	y += 26.0
 	for f in game.Factions.ORDER:
 		var L: Dictionary = game.Factions.LIST[f]
 		var v: float = game.rep_of(f)
@@ -778,3 +941,112 @@ func _map(sz: Vector2) -> void:
 			_t(l, Vector2(x + 14, yy), 13, Color(PAPER, 0.8))
 			yy += 15.0
 		y += row
+
+
+# ------------------------------------------------------------------ autobus
+## Wspolrzedne miast na schemacie polaczen (z ich polozenia geograficznego).
+const GEO := {"makow": Vector2(21.0985, 52.8655), "pultusk": Vector2(21.0833, 52.7027), "przasnysz": Vector2(20.8807, 53.0190), "ciechanow": Vector2(20.6197, 52.8814),
+	"rozan": Vector2(21.3920, 52.8883), "ostroleka": Vector2(21.5758, 53.0862), "mlawa": Vector2(20.3841, 53.1128), "serock": Vector2(21.0706, 52.5107)}
+
+
+func _bus_map(sz: Vector2) -> void:
+	if sz.x < 300.0:
+		return
+	_t("ODJAZDY: %s" % String(game.CITY[game.world.region][0]).to_upper(), Vector2(28, 48), 32, PAPER, 0, FONT_D)
+	var rows := []
+	for id in game.CITY:
+		if id != game.world.region:
+			rows.append(id)
+	var s := minf(sz.y - 90.0, sz.x * 0.52)
+	var r := Rect2(sz.x - s - 20.0, 66.0, s, sz.y - 90.0)
+	_plate(r, Color("#1a2620"), 10, Color(PAPER, 0.3), 2)
+	var at := func(id: String) -> Vector2:
+		var g: Vector2 = GEO[id]
+		return r.position + Vector2((g.x - 20.25) / 1.45 * r.size.x, (53.20 - g.y) / 0.80 * r.size.y)
+	var mp := get_viewport().get_mouse_position()
+	var y := 78.0
+	var w := r.position.x - 48.0
+	var hh := minf(64.0, (sz.y - 130.0) / rows.size())
+	for id in rows:
+		var b := Rect2(28, y, w, hh - 8.0)
+		var fare: int = game.bus_fare(id)
+		var km: float = game.BusRideScript.info(game.routes, game.world.region, id)["km"]
+		var hot := b.has_point(mp) or mp.distance_to(at.call(id)) < 20.0
+		_plate(b, Color("#e8b41f") if hot else TAR, 6)
+		var c := INK if hot else PAPER
+		_t(game.CITY[id][0], b.position + Vector2(14, hh * 0.5 + 3), 20, c)
+		_t("%s km    %d zł" % [("%.0f" % km), fare], Vector2(b.end.x - 14, b.position.y + hh * 0.5 + 3), 17, c, 2)
+		_clicks.append([b, id])
+		_clicks.append([Rect2((at.call(id) as Vector2) - Vector2(20, 20), Vector2(40, 40)), id])
+		var a: Vector2 = at.call(game.world.region)
+		var q: Vector2 = at.call(id)
+		var d: Array = game.BusRideScript.info(game.routes, game.world.region, id)["p"]
+		var back: bool = not game.routes.has(game.world.region + "-" + id)
+		var p0 := Vector2(d[0], d[1])
+		var p1 := Vector2(d[d.size() - 2], d[d.size() - 1])
+		var pts := PackedVector2Array()                          # ksztalt drogi wpisany miedzy oba miasta
+		var rot := (q - a) if not back else (a - q)
+		var base := a if not back else q
+		var ang := rot.angle() - (p1 - p0).angle()
+		var sc := rot.length() / maxf(1.0, p0.distance_to(p1))
+		for i in range(0, d.size(), 2):
+			pts.append(base + ((Vector2(d[i], d[i + 1]) - p0) * sc).rotated(ang))
+		draw_polyline(pts, YELLOW if hot else Color(PAPER, 0.35), 4.0 if hot else 2.0, true)
+		y += hh
+	for id in game.CITY:
+		var q: Vector2 = at.call(id)
+		var here: bool = id == game.world.region
+		draw_circle(q, 9.0, INK)
+		draw_circle(q, 7.0, YELLOW if here else Color("#4f8be0"))
+		_t(game.CITY[id][0], q + Vector2(0, -14), 15, YELLOW if here else PAPER, 1, null, 4)
+	_t("W kieszeni: %s zł. Bez pieniędzy też pojedziesz: różnicę dopiszą do długu." % fmt(game.cash), Vector2(28, sz.y - 14), 14, Color(PAPER, 0.85))
+
+
+func _bus(sz: Vector2) -> void:
+	if game.rain > 0.05:
+		_rain(sz)
+	var rd = game.ride
+	if rd == null:
+		return
+	var a: String = game.CITY[rd.from_id][0]
+	var b: String = game.CITY[rd.to_id][0]
+	var u: float = rd.progress()
+	var x0 := 70.0
+	var x1 := sz.x - 70.0
+	_plate(Rect2(24, 18, sz.x - 48, 70), TAR, 10)
+	draw_line(Vector2(x0, 50), Vector2(x1, 50), Color(PAPER, 0.35), 5.0)
+	draw_line(Vector2(x0, 50), Vector2(lerpf(x0, x1, u), 50), YELLOW, 5.0)
+	for q in rd.villages:
+		draw_circle(Vector2(lerpf(x0, x1, q[1]), 50), 3.5, PAPER if q[1] > u else YELLOW)
+	draw_circle(Vector2(x0, 50), 7.0, GREEN)
+	draw_circle(Vector2(x1, 50), 7.0, GREEN)
+	draw_rect(Rect2(lerpf(x0, x1, u) - 13, 42, 26, 15), Color("#e8b41f"))
+	draw_rect(Rect2(lerpf(x0, x1, u) + 5, 44, 6, 6), INK)
+	_t(a, Vector2(x0 - 20, 80), 15, PAPER)
+	_t(b, Vector2(x1 + 20, 80), 15, PAPER, 2)
+	_t("następna miejscowość: %s  ·  zostało %.0f km" % [rd.next_village(), (1.0 - u) * rd.km], Vector2(sz.x * 0.5, 80), 15, YELLOW, 1)
+	# mapka z ksztaltem trasy
+	var m := Rect2(24, sz.y - 184, 160, 160)
+	_plate(m, TAR, 10)
+	var pts := PackedVector2Array()
+	for q in rd.shape:
+		pts.append(m.position + Vector2(14, 14) + q * 132.0)
+	draw_polyline(pts, Color(PAPER, 0.8), 2.5, true)
+	var L := 0.0
+	for i in range(1, pts.size()):
+		L += pts[i].distance_to(pts[i - 1])
+	var go := L * u
+	for i in range(1, pts.size()):
+		var l := pts[i].distance_to(pts[i - 1])
+		if go <= l:
+			var c := pts[i - 1].lerp(pts[i], go / maxf(l, 0.01))
+			draw_circle(c, 6.0, INK)
+			draw_circle(c, 4.5, YELLOW)
+			break
+		go -= l
+	var tx := "Dotknij, żeby pominąć" if game.touch else "E: pomiń przejazd"
+	var w := _w(tx, 15) + 26.0
+	_plate(Rect2(sz.x - w - 24, sz.y - 54, w, 30), TAR, 6)
+	_t(tx, Vector2(sz.x - 37, sz.y - 34), 15, PAPER, 2)
+	_clicks = [[Rect2(sz.x - w - 60, sz.y - 90, w + 60, 90), "pomin"]]
+	_t("© autorzy OpenStreetMap", Vector2(sz.x - 10, sz.y - 6), 10, Color(1, 1, 1, 0.6), 2, null, 2)

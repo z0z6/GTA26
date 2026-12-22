@@ -241,11 +241,12 @@ func mass() -> float:
 
 # ------------------------------------------------------------------ prowadzenie
 func start_traffic(r: Dictionary, forward: bool) -> void:
+	forward = forward or world.roads.one_way(r["way"])
 	pa = r["a"] if forward else r["b"]
 	pb = r["b"] if forward else r["a"]
 	pway = r["way"]
 	pn = world.roads.next_node(pa, pb, game.rng)
-	cruise = float(world.roads.SPEED[world.roads.ways[pway]["k"]]) * game.rng.randf_range(0.45, 0.62)
+	cruise = float(world.roads.SPEED[world.roads.kind(pway)]) * game.rng.randf_range(0.45, 0.62)
 	var d: Vector2 = (world.roads.nodes[pb] - world.roads.nodes[pa]).normalized()
 	ang = d.angle()
 	pos = r["p"] + Vector2(-d.y, d.x) * _lane(pway)
@@ -275,7 +276,7 @@ func _lane_target(look: float) -> Vector2:
 		if pn.is_empty() or pn[0] == pb:
 			pn = world.roads.next_node(pa, pb, game.rng)
 		if mode == "traffic":
-			cruise = lerpf(cruise, float(world.roads.SPEED[world.roads.ways[pway]["k"]]) * 0.55, 0.6)
+			cruise = lerpf(cruise, float(world.roads.SPEED[world.roads.kind(pway)]) * 0.55, 0.6)
 		return _lane_target(look)
 	s += look
 	if s <= l or pn.is_empty():

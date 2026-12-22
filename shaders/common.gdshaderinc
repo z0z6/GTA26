@@ -38,7 +38,9 @@ vec3 light_rgb(vec2 p) {
 	vec2 uv = (p - g_lm_origin) / LM_SIZE;
 	vec2 e = min(uv, 1.0 - uv);
 	float edge = smoothstep(0.0, 0.03, min(e.x, e.y));
-	return texture(g_lightmap, uv).rgb * 2.0 * edge;
+	vec3 l = texture(g_lightmap, uv).rgb * 2.0 * edge;
+	float m = max(l.r, max(l.g, l.b));                      // zlewajace sie latarnie nie przeswietlaja (kompresja jasnosci, barwa zostaje)
+	return l * (1.12 * (1.0 - exp(-1.15 * m)) / max(m, 0.001));
 }
 
 // Swiatlo otoczenia: dzien (1) -> cieply, przygaszony zmierzch -> ciemna granatowo-czarna noc.

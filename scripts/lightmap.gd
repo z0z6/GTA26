@@ -11,7 +11,7 @@ extends Node
 
 const SIZE_TILES := 64.0   # musi byc rowne LM_SIZE w shaders/common.gdshaderinc
 const PPT := 12            # pikseli mapy na kafel (wiecej, bo kamera jest blizej)
-const MAX_POINTS := 72
+const MAX_POINTS := 180
 const MAX_CONES := 28
 const TEX_POINT := 128
 const TEX_CONE_W := 128

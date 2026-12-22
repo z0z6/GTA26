@@ -18,14 +18,20 @@ const MeshBuilder := preload("res://scripts/mesh_builder.gd")
 const LightMapScript := preload("res://scripts/lightmap.gd")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 const PostFxScript := preload("res://scripts/postfx.gd")
+const CrowdScript := preload("res://scripts/crowd.gd")
+const EventsScript := preload("res://scripts/events.gd")
+const BusRideScript := preload("res://scripts/bus_ride.gd")
 const EffectsScript := preload("res://scripts/effects.gd")
 const SHADOW_SHADER: Shader = preload("res://shaders/shadow.gdshader")
 
 const CAM_HEIGHT := 40.0
-const DAY_LEN := 600.0                 # sekund na dobe
-const DEBT_START := 12480.0
-const DEBT_MAX := 40000.0
-const INTEREST := 0.006                # odsetki na minute
+const DAY_LEN := 1440.0                # sekund na dobe: minuta w grze to sekunda
+const DEBT_START := 1000.0
+const INTEREST := 0.002                # odsetki na minute; dlug rosnie bez konca, ale nigdy nie konczy gry
+## Miasta: nazwa, dopelniacz, miejscownik
+const CITY := {"makow": ["Maków Mazowiecki", "Makowa", "Makowie"], "pultusk": ["Pułtusk", "Pułtuska", "Pułtusku"], "przasnysz": ["Przasnysz", "Przasnysza", "Przasnyszu"],
+	"ciechanow": ["Ciechanów", "Ciechanowa", "Ciechanowie"], "rozan": ["Różan", "Różana", "Różanie"], "ostroleka": ["Ostrołęka", "Ostrołęki", "Ostrołęce"],
+	"mlawa": ["Mława", "Mławy", "Mławie"], "serock": ["Serock", "Serocka", "Serocku"]}
 const HEAT_STEPS := [6.0, 22.0, 42.0, 64.0, 86.0]
 const CAR_WEIGHTS := [10, 20, 20, 15, 12, 8, 7, 5, 4, 0]
 const SAVE := "user://szara_strefa.json"
@@ -42,11 +48,22 @@ var combat
 var missions
 var sfx
 var hud
+var crowd
+var events
+var ride = null
+var routes := {}
+var day := 4                           # dzien gry; 0 = poniedzialek, zaczynamy w piatek
+var wstyd := 0                         # opinia zdobyta na goscinnych wystepach
+var drunk := 0.0
+var gmina := 0
+var _spot_nodes: Array = []
+var _pks_mesh: ArrayMesh
+var _act_say: Array = []
 var player
 var pcar = null                        # pojazd prowadzony przez gracza
 var cam: Camera3D
 var cam_pos := Vector2.ZERO
-var state := "menu"                    # menu, play, down (SOR/dolek), map, shop, pause
+var state := "menu"                    # menu, play, down (SOR/dolek), map, shop, pause, bus
 var time := 0.0
 var clock := 0.36                      # 0..1 pora doby
 var night_cur := 0.0
@@ -88,7 +105,7 @@ var btn_sprint := false
 var view_h := 7.0
 var spotted := false                   # czy sluzby widza gracza
 var _law_t := 0.0
-var _wind_t := 45.0
+var _wind_t := 150.0
 var _dir_t := 0.0
 var _hud_t := 0.0
 var _save_t := 30.0
@@ -116,6 +133,7 @@ func _ready() -> void:
 	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
 		get_viewport().scaling_3d_scale = 0.8
 	var at := Vector2.INF
+	var reg := "makow"
 	var forced := ""
 	for a in OS.get_cmdline_user_args():
 		var v := a.get_slice("=", 1)
@@ -128,6 +146,12 @@ func _ready() -> void:
 		elif a == "--rain":
 			rain = 1.0
 			rain_target = 1.0
+		elif a.begins_with("--region="):
+			reg = v
+		elif a.begins_with("--hour="):
+			clock = float(v) / 24.0
+		elif a.begins_with("--day="):
+			day = int(v)
 		elif a.begins_with("--demo="):
 			_demo = v
 		elif a.begins_with("--autoplay="):
@@ -154,7 +178,10 @@ func _ready() -> void:
 	sfx.setup(self)
 	world = WorldScript.new()
 	add_child(world)
-	world.setup()
+	routes = BusRideScript.routes()
+	if _autoplay <= 0.0 and _demo == "" and _shot == "":
+		reg = _saved_region()
+	world.setup(reg)
 	flow = FlowScript.new(world)
 	combat = CombatScript.new()
 	add_child(combat)
@@ -164,6 +191,12 @@ func _ready() -> void:
 	items = Models.items()
 	_make_meshes()
 	_place_spots()
+	crowd = CrowdScript.new()
+	add_child(crowd)
+	crowd.setup(self)
+	events = EventsScript.new()
+	add_child(events)
+	events.setup(self)
 	var start: Vector2 = world.find_start(Vector2i(world.place_pos("Rynek")))
 	player = PlayerScript.new()
 	add_child(player)
@@ -193,6 +226,9 @@ func _ready() -> void:
 	flow.step(100000, player.pos)
 	for i in 60:
 		_director(true)
+	events.tick(0.0)
+	crowd.manage(true)
+	gmina = world.gmina_at(player.pos)
 	if _autoplay > 0.0 or _demo != "":
 		start_game()
 	if _demo != "":
@@ -216,37 +252,83 @@ func _make_meshes() -> void:
 
 
 func _place_spots() -> void:
-	for f in Factions.ORDER:
-		var nm: String = Factions.LIST[f]["hq"]
-		var p := Vector2.ZERO
-		if nm == "Rondo":
-			for w in world.roads.ways:
-				if (w["n"] as String).begins_with("Rondo"):
-					p = world.roads.nodes[int(w["i"][0])]
-					break
-		else:
-			p = world.place_pos(nm)
-		var q: Vector2 = world.roadside(p, 0.75)
-		hq[f] = q
-		_spot(q, "board", f, "Tablica: " + Factions.LIST[f]["name"], Color(Factions.LIST[f]["col"]))
-	var ry: Vector2 = world.place_pos("Rynek")
-	_spot(world.roadside(ry + Vector2(-9, 5), 0.8), "kasa", "", "Kasa: spłata długu", Color("#58a058"))
-	_spot(world.roadside(world.place_pos("Jarmark"), 0.9), "shop", "", "Jarmark: broń i różności", Color("#b0508a"))
-	_spot(world.roadside(ry + Vector2(14, -10), 0.8), "shop", "", "Budka z różnościami", Color("#b0508a"))
-	var poi: Dictionary = world.meta["poi"]
-	if poi.has("warsztat"):
-		_spot(world.roadside(Vector2(poi["warsztat"][0], poi["warsztat"][1]), 0.4), "garage", "", "Warsztat u Zenka", Color("#3f7fd0"))
-	for v in ["Jankowo", "Karniewo", "Stary Szelków", "Czerwonka", "Pomaski Wielkie", "Szlasy-Łozino"]:
-		_spot(world.roadside(world.place_pos(v) + Vector2(7, 3), 0.4), "garage", "", "Warsztat, " + v, Color("#3f7fd0"))
-	_spot(world.roadside(world.place_pos("Osiedle Królów Polskich"), 0.4), "garage", "", "Garaże na osiedlu", Color("#3f7fd0"))
-	for s in world.stops:
-		_spot(s, "pks", "", "Przystanek", Color("#e8e4da"))
+	for n in _spot_nodes:
+		n.queue_free()
+	_spot_nodes.clear()
+	spots.clear()
+	hq.clear()
+	var home: bool = world.region == "makow"
+	var c: Vector2 = world.center
+	if home:
+		for f in Factions.ORDER:
+			var nm: String = Factions.LIST[f]["hq"]
+			var p := Vector2.ZERO
+			if nm == "Rondo":
+				p = _rondo()
+			else:
+				p = world.place_pos(nm)
+			hq[f] = world.roadside(p, 0.75)
+			_spot(hq[f], "board", f, "Tablica: " + Factions.LIST[f]["name"], Color(Factions.LIST[f]["col"]))
+		c = world.place_pos("Rynek")
+		_spot(world.roadside(c + Vector2(-9, 5), 0.8), "kasa", "", "Kasa: spłata długu", Color("#58a058"))
+		_spot(world.roadside(world.place_pos("Jarmark"), 0.9), "shop", "", "Jarmark: broń i różności", Color("#b0508a"))
+		_spot(world.roadside(c + Vector2(14, -10), 0.8), "shop", "", "Budka z różnościami", Color("#b0508a"))
+		_spot(world.roadside(world.place_pos("Osiedle Królów Polskich"), 0.4), "garage", "", "Garaże na osiedlu", Color("#3f7fd0"))
+		for v in ["Jankowo", "Karniewo", "Stary Szelków", "Czerwonka Włościańska", "Pomaski Wielkie", "Szlasy-Łozino", "Krasnosielc", "Sypniewo", "Rzewnie", "Młynarze", "Płoniawy-Bramura"]:
+			_spot(world.roadside(world.place_pos(v) + Vector2(7, 3), 0.4), "garage", "", "Warsztat, " + v, Color("#3f7fd0"))
+	else:
+		# delegatury frakcji: dwa rozne konce miasta
+		var i := 0
+		for f in Factions.AWAY[world.region]:
+			var k: String = ["park", "school", "church"][i]
+			var p: Vector2 = world.poi_pos(k)
+			if p == Vector2.INF or p.distance_to(world.station) < 45.0:
+				p = c + Vector2(70 if i == 0 else -70, 60 if i == 0 else -60)
+			hq[f] = world.roadside(p, 0.75)
+			i += 1
+		_spot(world.roadside(c + Vector2(9, -7), 0.8), "shop", "", "Budka z różnościami", Color("#b0508a"))
+		_spot(world.roadside(c + Vector2(-30, 24), 0.4), "garage", "", "Warsztat bez szyldu", Color("#3f7fd0"))
+	var g: Vector2 = world.poi_pos("garage")
+	if g != Vector2.INF and g.distance_to(c) < 700.0:
+		_spot(world.roadside(g, 0.4), "garage", "", "Warsztat u Zenka" if home else "Warsztat", Color("#3f7fd0"))
+	_spot(world.roadside(world.station, 0.8), "dworzec", "", "Dworzec PKS: " + CITY[world.region][0], Color("#1f55b5"))
+	if home:
+		_spot(world.roadside(world.station + Vector2(4, 3), 1.1), "gosc", "", "Tablica: Na gościnnych występach", Color("#e8761f"))
+	for q in world.stops:
+		_spot(q, "pks", "", "Przystanek", Color("#e8e4da"))
 	for pl in world.places:
-		_spot(world.roadside(pl[1], 0.6), "pks", "", "Przystanek: " + pl[0], Color("#e8e4da"))
+		if pl[2] != "hamlet":
+			var free := true
+			for q in world.stops:
+				if q.distance_squared_to(pl[1]) < 3600.0:
+					free = false
+					break
+			if free:
+				_spot(world.roadside(pl[1], 0.6), "pks", "", "Przystanek: " + pl[0], Color("#e8e4da"))
+
+
+## Najblizsze rynku rondo z mapy.
+func _rondo() -> Vector2:
+	var best: Vector2 = world.center
+	var bd := 1e9
+	var ids := {}
+	for i in world.roads._names.size():
+		if (world.roads._names[i] as String).begins_with("Rondo"):
+			ids[i] = true
+	for i in world.roads.pi.size() / 3:
+		if ids.has(world.roads._wn[world.roads.pi[i * 3]]):
+			var d: float = world.roads.seg_a(i).distance_to(world.center)
+			if d < bd:
+				bd = d
+				best = world.roads.seg_a(i)
+	return best
 
 
 func _spot(p: Vector2, kind: String, f: String, label: String, col: Color) -> void:
 	spots.append({"pos": p, "kind": kind, "fac": f, "label": label})
+	if kind == "pks" and _pks_mesh != null:
+		_spot_node(p, _pks_mesh)
+		return
 	var mb := MeshBuilder.new()
 	var glow := Color(col.r, col.g, col.b, 0.5)
 	match kind:
@@ -278,11 +360,36 @@ func _spot(p: Vector2, kind: String, f: String, label: String, col: Color) -> vo
 			mb.cylinder_y(Vector3(0, 0.28, 0), 0.014, 0.56, Color("#8a8d92"), 0.0, 6)
 			mb.box(Vector3(0, 0.55, 0), Vector3(0.17, 0.17, 0.02), Color("#1f55b5"))
 			mb.box(Vector3(0, 0.55, 0.012), Vector3(0.10, 0.07, 0.006), Color("#f4f4f0"))
+		"dworzec":
+			mb.box(Vector3(0, 0.62, -0.2), Vector3(2.4, 0.05, 0.75), Color("#d7dbe0"))
+			for sx in [-1.1, 0.0, 1.1]:
+				mb.cylinder_y(Vector3(sx, 0.31, -0.42), 0.03, 0.62, Color("#7a7d80"), 0.0, 6)
+			mb.box(Vector3(0, 0.655, -0.2), Vector3(1.1, 0.03, 0.42), Color(0.12, 0.33, 0.71, 0.7))
+			for k in 3:
+				mb.box(Vector3(-0.3 + k * 0.3, 0.675, -0.2), Vector3(0.18, 0.01, 0.24), Color("#f4f4f0"))
+			mb.box(Vector3(-0.6, 0.12, -0.3), Vector3(0.7, 0.05, 0.2), Color("#8a5a3a"))
+			mb.cylinder_y(Vector3(0, 0.008, 0.35), 0.24, 0.006, glow, 0.0, 14)
+		"gosc":
+			for sx in [-0.26, 0.26]:
+				mb.box(Vector3(sx, 0.22, 0), Vector3(0.035, 0.44, 0.035), Color("#5a4128"))
+			mb.box(Vector3(0, 0.36, 0), Vector3(0.62, 0.30, 0.05), Color("#f3e3c0"))
+			mb.box(Vector3(0, 0.53, 0), Vector3(0.70, 0.05, 0.18), glow)
+			mb.box(Vector3(0.05, 0.10, 0.22), Vector3(0.30, 0.18, 0.12), Color("#7a4a2a"))
+			mb.cylinder_y(Vector3(0, 0.008, 0.35), 0.24, 0.006, glow, 0.0, 14)
+	var mesh := mb.to_mesh()
+	if kind == "pks":
+		_pks_mesh = mesh
+	_spot_node(p, mesh)
+
+
+func _spot_node(p: Vector2, mesh: Mesh) -> void:
 	var mi := MeshInstance3D.new()
-	mi.mesh = mb.to_mesh()
+	mi.mesh = mesh
 	mi.material_override = world.obj_mat
 	mi.position = Vector3(p.x, 0, p.y)
+	mi.visibility_range_end = 120.0
 	add_child(mi)
+	_spot_nodes.append(mi)
 
 
 func _build_shadow_layer() -> void:
@@ -291,13 +398,13 @@ func _build_shadow_layer() -> void:
 	_shadow_mm = MultiMesh.new()
 	_shadow_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_shadow_mm.mesh = pm
-	_shadow_mm.instance_count = 100
+	_shadow_mm.instance_count = 420
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = _shadow_mm
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADOW_SHADER
 	mmi.material_override = mat
-	mmi.custom_aabb = AABB(Vector3(-9000, -1, -9000), Vector3(18000, 2, 18000))
+	mmi.custom_aabb = AABB(Vector3(-20000, -1, -20000), Vector3(60000, 2, 60000))
 	add_child(mmi)
 
 
@@ -308,8 +415,91 @@ func player_pos() -> Vector2:
 
 func resolve(k: String) -> Vector2:
 	if k.begins_with("hq:"):
-		return hq[k.substr(3)]
+		return hq.get(k.substr(3), world.center)
+	if k == "dworzec" or k.begins_with("poi:"):
+		return act_place(k)
 	return world.roadside(world.place_pos(k), 0.5)
+
+
+## Miejsce scenki: przed wejsciem do najblizszego sklepu, baru, parku... z mapy danego miasta.
+func act_place(k: String) -> Vector2:
+	if k == "dworzec":
+		return _free_near(world.roadside(world.station, 0.8), 0.6)
+	var c: Vector2 = world.center
+	if k.begins_with("poi:"):
+		var want := k.substr(4)
+		for alt in [want, {"drug": "shop", "market": "arcade", "office": "church", "bar": "shop", "park": "school"}.get(want, "shop")]:
+			if world.poi_pos(alt) != Vector2.INF and world.poi_pos(alt).distance_to(c) < 900.0:
+				c = world.poi_pos(alt)
+				break
+		var d: Vector2 = crowd.door(c)
+		if not world.blocked(d, 0.2):
+			return d
+	elif k != "Centrum":
+		c = world.place_pos(k)
+	return world.roadside(c, 0.5)
+
+
+## Dymek w scence: na zmiane bohater i przypadkowy rozmowca.
+func act_say(t: String, i: int, at: Vector2) -> void:
+	if i % 2 == 0:
+		_act_say = [t, 2.6]
+	else:
+		var best = null
+		for w in crowd.people:
+			if w.mode != "ext" and (best == null or w.pos.distance_squared_to(at) < best.pos.distance_squared_to(at)):
+				best = w
+		if best == null or best.pos.distance_to(at) > 4.0:
+			best = crowd.add(_free_near(at + Vector2(0.9, 0.2), 0.6), rng.randi() % 9, "x", "stand")
+			best.goal = best.pos
+			best.leave = true
+			best.spd = 0.1
+		best.face = (at - best.pos).normalized()
+		events._say(best.pos, t, Color("#15181c"))
+
+
+func on_act(s: Dictionary) -> void:
+	add_wstyd(int(s.get("wstyd", 0)))
+	if s.has("drunk"):
+		drunk = maxf(drunk, float(s["drunk"]))
+		hud.message("Świat zaczyna lekko falować.")
+	if s.has("cash"):
+		earn(float(s["cash"]), player.pos)
+	sfx.play("notify")
+
+
+const WSTYD := ["Anonimowy", "Kojarzony", "Rozpoznawalny", "Niesławny", "Legenda dworca"]
+
+
+func wstyd_level() -> int:
+	return clampi(0 if wstyd <= 0 else 1 + wstyd / 6, 0, 4)
+
+
+func add_wstyd(n: int) -> void:
+	if n == 0:
+		return
+	var l0 := wstyd_level()
+	wstyd = maxi(0, wstyd + n)
+	add_float("%+d wstydu" % n, player_pos(), Color("#ffb0d0") if n > 0 else Color("#9be58a"), 2.2)
+	if wstyd_level() > l0:
+		hud.message("Opinia w regionie: %s." % WSTYD[wstyd_level()])
+
+
+## Kwestia przechodnia zalezna od miejsca, dnia i opinii gracza.
+func ped_line() -> String:
+	var o := []
+	if world.region != "makow":
+		o = ["Nie jest pan stąd, co?", "Dworzec? Prosto i w lewo.", "U nas w %s spokój." % CITY[world.region][2]]
+		if wstyd_level() >= 2:
+			o = ["To ten z Makowa!", "Chowaj rower!", "Pan już tu śpiewał, prawda?", "Zamykamy drogerię!"]
+	else:
+		o = ["Pani, a w %s podobno taniej." % CITY.values()[1 + rng.randi() % 7][2], "PKS odjechał mi sprzed nosa."]
+	var e: Dictionary = events.running()
+	if not e.is_empty():
+		o.append("Idzie pan na %s?" % {"mecz": "mecz", "festyn": "festyn", "jarmark": "jarmark", "wiec": "wiec"}[e["kind"]])
+	if day % 7 == 6 and world.region == "makow":
+		o.append("Rosół się gotuje, a ja tu stoję.")
+	return o[rng.randi() % o.size()]
 
 
 func rep_of(f: String) -> float:
@@ -488,7 +678,7 @@ func _ring(lo: float, hi: float, road_ok := false) -> Vector2:
 # ------------------------------------------------------------------ rezyser: zaludnianie okolicy
 func _director(initial := false) -> void:
 	var pp := player_pos()
-	var town := pp.distance_to(world.place_pos("Rynek")) < 420.0
+	var town := pp.distance_to(world.center) < 420.0
 	var near: float = world.nearest_place(pp)[1]
 	var urban := town or near < 90.0
 	var view := view_h * 1.05 + 2.0
@@ -509,17 +699,21 @@ func _director(initial := false) -> void:
 		if a.fac == "ped":
 			peds += 1
 	var dark := night_cur > 0.6
-	if cars < (9 if dark else 14) - (0 if town else 6):
+	var hh := clock * 24.0
+	var rush := 4 if day % 7 < 5 and ((hh > 6.5 and hh < 8.5) or (hh > 14.5 and hh < 17.5)) else 0
+	if cars < (7 if dark else 14 + rush) - (0 if town else 6):
 		_spawn_traffic(maxf(lo, 6.0), 40.0)
 	if urban and parked < 9:
 		_spawn_parked(lo, 34.0)
-	if urban and peds < (10 if dark else 24) - (0 if town else 14):
+	if urban and peds < (3 if dark else 7) - (0 if town else 3):
 		var p := _ring(lo, 28.0)
 		if p != Vector2.INF:
 			var u: int = world.under_at(p)
 			if u == 1 or u == 2 or u == 3 or (u == 5 and world._near_building(p)):
 				spawn_actor("ped", p)
 	for f in Factions.ORDER:
+		if not hq.has(f):
+			continue
 		var L: Dictionary = Factions.LIST[f]
 		var d: float = pp.distance_to(hq[f])
 		if d < float(L["turf"]):
@@ -533,6 +727,12 @@ func _director(initial := false) -> void:
 				if (q.distance_to(pp) > lo) and q.distance_to(pp) < 40.0 and not world.blocked(q, 0.2) and not world.is_road_at(q):
 					spawn_actor(f, q)
 			break
+	if world.region != "makow" and wstyd_level() >= 3 and urban and rng.randf() < 0.004:
+		var q := _ring(view, 24.0)
+		if q != Vector2.INF:
+			var a = spawn_actor("lokalsi", q)
+			a.angry = 25.0
+			a.speak("To ten z Makowa!", 3.0)
 	# sprzatanie daleko od gracza
 	for a in actors.duplicate():
 		var d: float = a.pos.distance_to(pp)
@@ -566,7 +766,7 @@ func _spawn_traffic(lo: float, hi: float) -> void:
 	for t in 12:
 		var p := player_pos() + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(lo, hi)
 		var r: Dictionary = world.roads.nearest(p, 7.0)
-		if r.is_empty() or world.roads.ways[r["way"]]["k"] > 5 or (r["p"] as Vector2).distance_to(player_pos()) < lo:
+		if r.is_empty() or world.roads.kind(r["way"]) > 5 or (r["p"] as Vector2).distance_to(player_pos()) < lo:
 			continue
 		var ok := true
 		for v in vehicles:
@@ -576,11 +776,11 @@ func _spawn_traffic(lo: float, hi: float) -> void:
 		if not ok:
 			continue
 		var body := _pick_body()
-		if world.roads.ways[r["way"]]["k"] >= 3 and world.nearest_place(p)[1] < 200.0 and rng.randf() < 0.14:
+		if world.roads.kind(r["way"]) >= 3 and world.nearest_place(p)[1] < 200.0 and rng.randf() < 0.14:
 			body = 9
 		var f := ""
 		for q in Factions.ORDER:
-			if rng.randf() < 0.05 and hq[q].distance_to(p) < 160.0:
+			if hq.has(q) and rng.randf() < 0.05 and hq[q].distance_to(p) < 160.0:
 				f = q
 				body = Factions.LIST[q]["car"]
 				break
@@ -595,7 +795,7 @@ func _spawn_parked(lo: float, hi: float) -> void:
 		var r: Dictionary = world.roads.nearest(p, 6.0)
 		if r.is_empty():
 			continue
-		var k: int = world.roads.ways[r["way"]]["k"]
+		var k: int = world.roads.kind(r["way"])
 		if k < 3 or k > 6:
 			continue
 		var d: Vector2 = r["dir"]
@@ -680,11 +880,38 @@ func _law(dt: float) -> void:
 		_down("dolek")
 
 
+## Przekroczenie granicy gminy: Straz Gminna nie ma tu juz nic do powiedzenia, policja owszem.
+func _cross_border(g: int) -> void:
+	gmina = g
+	if g <= 0:
+		return
+	var q: Array = world.gminas[g]
+	hud.border_show("Gmina " + q[0], "" if q[1] == "" else "miasto na prawach powiatu" if q[1] == q[0] else "powiat " + q[1])
+	if heat_level() > 0:
+		var n := 0
+		for v in vehicles:
+			if v.fac == "straz" and v.mode in ["chase", "block"]:
+				v.mode = "parked"
+				v.siren = false
+				v.crew = 0
+				n += 1
+		for a in actors:
+			if a.fac == "straz" and a.state != "ko":
+				a.state = "flee"
+				a.timer = 4.0
+				n += 1
+		if heat_level() <= 2:
+			heat = minf(heat, HEAT_STEPS[0] - 1.0)
+			hud.message("Straż Gminna zawraca na granicy gminy. To już nie ich teren.")
+		elif n > 0:
+			hud.message("Straż odpuszcza na granicy gminy. Policja nie.")
+
+
 func _spawn_chaser(f: String) -> void:
 	for t in 30:
 		var p := player_pos() + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(22.0, 40.0)
 		var r: Dictionary = world.roads.nearest(p, 8.0)
-		if r.is_empty() or (r["p"] as Vector2).distance_to(player_pos()) < 18.0 or world.roads.ways[r["way"]]["k"] > 5:
+		if r.is_empty() or (r["p"] as Vector2).distance_to(player_pos()) < 18.0 or world.roads.kind(r["way"]) > 5:
 			continue
 		var dr: Vector2 = r["dir"]
 		var fwd := dr.dot(player_pos() - r["p"]) > 0.0
@@ -698,7 +925,7 @@ func _spawn_chaser(f: String) -> void:
 func _roadblock(f: String) -> void:
 	var ahead: Vector2 = pcar.pos + pcar.vel.normalized() * rng.randf_range(24.0, 32.0)
 	var r: Dictionary = world.roads.nearest(ahead, 9.0)
-	if r.is_empty() or world.roads.ways[r["way"]]["k"] > 4:
+	if r.is_empty() or world.roads.kind(r["way"]) > 4:
 		_spawn_chaser(f)
 		return
 	var d: Vector2 = r["dir"]
@@ -737,6 +964,7 @@ func bail_out(v) -> void:
 
 func on_vehicle_exploded(v) -> void:
 	stats["boom"] += 1
+	crowd.alarm(v.pos, 16.0)
 	combat.blast(v.pos, 2.0, 70.0, null)
 	if v == pcar:
 		_leave_car()
@@ -781,14 +1009,18 @@ func _down(kind: String) -> void:
 func _revive() -> void:
 	player.ch.rotation.x = 0.0
 	player.ch.position.y = 0.0
-	var poi: Dictionary = world.meta["poi"]
-	var k := "szpital" if down_kind == "sor" else "komenda"
+	var c: Vector2 = world.poi_pos("hospital" if down_kind == "sor" else "police")
+	if c == Vector2.INF:
+		c = world.poi_pos("clinic")
+	if c == Vector2.INF or c.distance_to(world.center) > 900.0:
+		c = world.center
 	var fee := minf(cash, 120.0 if down_kind == "sor" else maxf(150.0, cash * 0.12))
 	cash -= fee
 	if down_kind == "dolek":
 		player.ammo = {"piesci": -1}
 		player.weapon = "piesci"
-	player.pos = world.roadside(Vector2(poi[k][0], poi[k][1]), 0.8)
+	player.pos = world.roadside(c, 0.8)
+	drunk = 0.0
 	player.hp = 100.0
 	player.stun = 0.0
 	player.foam = 0.0
@@ -808,12 +1040,105 @@ func _teleport_cleanup() -> void:
 		if not v.keep:
 			remove_vehicle(v)
 	combat.clear()
+	crowd.clear()
+	for e in events.today:
+		events._stop(e)
 	cam_pos = player.pos
 	world.build_all_near(player.pos)
+	flow.valid = false
 	flow.start(player.pos)
 	flow.step(100000, player.pos)
 	for i in 60:
 		_director(true)
+	events.tick(0.0)
+	crowd.manage(true)
+	gmina = world.gmina_at(player.pos)
+	place = ""
+
+
+## Zmiana obszaru: nowe miasto z wlasna mapa.
+func load_region(id: String) -> void:
+	for v in vehicles.duplicate():
+		remove_vehicle(v)
+	for q in pickups:
+		q["node"].queue_free()
+	pickups.clear()
+	floats.clear()
+	events.reset()
+	world.set_region(id)
+	_place_spots()
+	hud.region_changed()
+	player.pos = _free_near(world.roadside(world.station, 0.9), 0.8)
+	player._sync()
+	_teleport_cleanup()
+
+
+# ------------------------------------------------------------------ autobus miedzy miastami
+func bus_fare(id: String) -> int:
+	var d: Dictionary = BusRideScript.info(routes, world.region, id)
+	return int(round((4.0 + float(d["km"]) * 0.42)))
+
+
+func bus_to(id: String) -> void:
+	if state == "bus" or id == world.region:
+		return
+	if missions.active() and not missions.cur.get("guest", false):
+		hud.message("Najpierw skończ zlecenie „%s” albo je porzuć (K). Kierowca nie czeka." % missions.cur["title"])
+		state = "play"
+		sfx.play("deny")
+		return
+	var fare := bus_fare(id)
+	if cash < fare and debt < 1e12:                        # bez pieniedzy tez da sie wrocic: bilet dopisuja do dlugu
+		debt += fare - cash
+		hud.message("Brakowało na bilet. Różnicę dopisano do długu.")
+		cash = 0.0
+	else:
+		cash -= fare
+	state = "bus"
+	fade = 1.0
+	sfx.play("bus")
+	sfx.engine(true)
+	sfx._rad.stop()
+	ride = BusRideScript.new()
+	add_child(ride)
+	ride.setup(self, world.region, id, routes)
+
+
+func _bus_tick(dt: float) -> void:
+	clock += ride.km / 55.0 / 24.0 * dt / 17.0
+	_wrap_day()
+	night_cur = move_toward(night_cur, _night_target(), dt * 0.4)
+	world.set_night(night_cur)
+	fade = maxf(0.0, fade - dt * 1.2)
+	ride.tick(dt)
+	sfx.engine_rpm(0.55 + 0.1 * sin(time * 0.7), 0.5)
+	time += dt
+	if ride.done():
+		_bus_arrive()
+
+
+func bus_skip() -> void:
+	if state == "bus":
+		_bus_arrive()
+
+
+func _bus_arrive() -> void:
+	var id: String = ride.to_id
+	ride.queue_free()
+	ride = null
+	sfx.engine(false)
+	cam.current = true
+	state = "play"
+	load_region(id)
+	fade = 1.0
+	hud.headline(CITY[id][0], "Dworzec. %s, godzina %02d:%02d. %s" % [events.DAYS[day % 7].capitalize(), int(clock * 24.0), int(fposmod(clock * 24.0, 1.0) * 60.0), "Dom, słodki dom." if id == "makow" else "Tu nikt cię nie zna. Na razie." if wstyd_level() < 2 else "Na dworcu wisi twoje zdjęcie."])
+	save_game()
+
+
+func _wrap_day() -> void:
+	if clock >= 1.0:
+		clock -= 1.0
+		day += 1
 
 
 func near_vehicle():
@@ -978,12 +1303,73 @@ func _interact(s: Dictionary) -> void:
 			save_game()
 		"shop":
 			state = "shop"
+		"dworzec":
+			if heat_level() > 0:
+				hud.message("Kierowca PKS nie zabiera ludzi, za którymi jadą służby.")
+			else:
+				hud.map_mode = "bus"
+				state = "map"
+		"gosc":
+			if missions.active():
+				hud.message("Masz już zlecenie: „%s”. Skończ je albo porzuć (klawisz K)." % missions.cur["title"])
+			else:
+				missions.start(missions.offer_guest())
+		"food":
+			_buy_food(s)
+		"loteria":
+			if cash < 10.0:
+				hud.message("Los kosztuje 10 zł.")
+				sfx.play("deny")
+				return
+			cash -= 10.0
+			var r := rng.randf()
+			if r < 0.08:
+				earn(120.0, player.pos, "główna wygrana")
+			elif r < 0.35:
+				var k: String = Weapons.ORDER[1 + rng.randi() % (Weapons.ORDER.size() - 1)]
+				give(k, 0.6)
+				hud.message("Fant: %s. Kto to dał na loterię?" % Weapons.LIST[k]["name"])
+			else:
+				hud.message(["Fant: wazon. Tłucze się w kieszeni.", "Fant: kalendarz z zeszłego roku.", "Fant: uścisk dłoni organizatora.", "Pusty los, ale z życzeniami."][rng.randi() % 4])
+			sfx.play("coin")
+		"mowa":
+			if s.get("used", false):
+				hud.message("Już przemawiałeś. Mównica stygnie.")
+				return
+			s["used"] = true
+			_act_say = [["Mam dziurę w chodniku i w budżecie!", "Obiecuję wszystko, a potem zobaczymy!", "Kto pożyczy sześć dych?!"][rng.randi() % 3], 3.0]
+			add_rep(s["fac"], 5.0)
+			for w in crowd.people:
+				if w.own == "ev:wiec":
+					w.cheer = 1.0
+					w.t = 2.5
+			sfx.play("shout")
 		"pks":
 			if heat_level() > 0:
 				hud.message("Kierowca PKS nie zabiera ludzi, za którymi jadą służby.")
 			else:
 				hud.map_mode = "pks"
 				state = "map"
+
+
+func _buy_food(s: Dictionary) -> void:
+	var cost := int((s["label"] as String).get_slice(", ", 1))
+	if cash < cost:
+		sfx.play("deny")
+		return
+	cash -= cost
+	player.hp = minf(100.0, player.hp + 35.0)
+	add_float("Smacznego! +35 zdrowia", player.pos, Color("#ff9a9a"))
+	sfx.play("pick")
+
+
+## Gol strzelony przez gracza na meczu, na ktorym nikt go nie zaprosil.
+func on_player_goal(e: Dictionary) -> void:
+	add_float("Gol z trybun!", player.pos, Color("#ffe066"), 2.5)
+	if not e["hero"]:
+		e["hero"] = true
+		earn(80.0, player.pos + Vector2(0, 0.6), "zrzutka kibiców")
+		add_wstyd(1)
 
 
 func _allies() -> int:
@@ -1028,7 +1414,8 @@ func pks_to(p: Vector2, nm: String) -> void:
 	player.pos = _free_near(world.roadside(p, 0.9), 0.6)
 	player._sync()
 	fade = 1.0
-	clock = fposmod(clock + 0.03, 1.0)
+	clock += 0.02
+	_wrap_day()
 	_teleport_cleanup()
 	state = "play"
 	sfx.play("bus")
@@ -1052,6 +1439,11 @@ func attack() -> void:
 		return
 	player.cd = w["cd"] * (1.25 if pcar != null else 1.0)
 	var from := player_pos()
+	var look: Vector2 = player.facing if pcar == null else pcar.dir      # na linii ciosu lub strzalu tlum staje sie prawdziwymi postaciami
+	if mouse_fire and not touch:
+		look = (_mouse_world() - from).normalized()
+	for k in range(1, mini(9, int(w["range"]) + 2)):
+		crowd.promote_near(from + look * k * 0.9, 0.7, 2)
 	var dir: Vector2 = player.facing if pcar == null else pcar.dir
 	if mouse_fire and not touch:
 		dir = (_mouse_world() - from).normalized()
@@ -1073,6 +1465,7 @@ func attack() -> void:
 		player.ammo[wid] -= 1
 	stats["shots"] += 1
 	if wid in Weapons.LOUD:
+		crowd.alarm(from, 11.0)
 		for a in actors:
 			if a.fac == "ped" and a.pos.distance_to(from) < 8.0:
 				a.alarm(from, 1.0)
@@ -1127,14 +1520,14 @@ func on_ko(a, by) -> void:
 
 
 func on_debt_touch(a) -> void:
-	var take := minf(cash, 80.0 + debt * 0.015)
+	var take := minf(cash, 20.0 + debt * 0.05)
 	if take > 1.0:
 		cash -= take
 		debt = maxf(0.0, debt - take * 0.5)
 		add_float("Zajęcie gotówki: −%d zł" % int(take), player.pos, Color("#ff8a6e"), 2.0)
 	else:
-		debt = minf(DEBT_MAX, debt + 180.0)
-		add_float("Opłata za wezwanie: +180 zł długu", player.pos, Color("#ff8a6e"), 2.0)
+		debt += 40.0
+		add_float("Opłata za wezwanie: +40 zł długu", player.pos, Color("#ff8a6e"), 2.0)
 	hurt_player(6.0, a.pos, a)
 	a.state = "flee"
 	a.timer = 3.5
@@ -1155,6 +1548,11 @@ func on_theft(a) -> void:
 func on_mission_won(m: Dictionary) -> void:
 	stats["missions"] += 1
 	cash += m["pay"]
+	if m.get("guest", false):
+		hud.headline("Występ zakończony", "„%s”  ·  +%s zł  ·  opinia: %s" % [m["title"], hud.fmt(m["pay"]), WSTYD[wstyd_level()]])
+		sfx.play("win")
+		save_game()
+		return
 	if m["fac"] != "":
 		add_rep(m["fac"], [0, 16, 20, 26][clampi(m["tier"], 0, 3)] if not m.get("again", false) else 7)
 	if m["id"] == "fin":
@@ -1347,7 +1745,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.pressed:
 			if state == "menu":
 				start_game()
-			elif state == "map" or state == "shop":
+			elif state == "map" or state == "shop" or state == "bus":
 				hud.click(ev.position)
 			elif state == "play" and ev.position.x < get_viewport().get_visible_rect().size.x * 0.5:
 				joy_active = true
@@ -1367,10 +1765,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			if state == "menu" and ev.pressed:
 				start_game()
-			elif (state == "map" or state == "shop") and ev.pressed:
+			elif (state == "map" or state == "shop" or state == "bus") and ev.pressed:
 				hud.click(ev.position)
 			else:
 				mouse_fire = ev.pressed and state == "play"
+		elif ev.pressed and state == "map" and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			hud.map_wheel(1 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
 		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_UP:
 			next_weapon(-1)
 		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -1379,8 +1779,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.pressed and not ev.echo:
 		match ev.keycode:
 			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
+				if state == "map":
+					hud.map_wheel(1)
 				zoom = clampf(zoom / 1.15, 0.6, 1.8)
 			KEY_MINUS, KEY_KP_SUBTRACT:
+				if state == "map":
+					hud.map_wheel(-1)
 				zoom = clampf(zoom * 1.15, 0.6, 1.8)
 			KEY_ENTER, KEY_KP_ENTER:
 				if state == "menu":
@@ -1391,7 +1795,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 				if state == "menu":
 					start_game()
 			KEY_E, KEY_F:
-				if state == "shop" or state == "map":
+				if state == "bus":
+					bus_skip()
+				elif state == "shop" or state == "map":
 					state = "play"
 				else:
 					use()
@@ -1402,7 +1808,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_M:
 				toggle_map()
 			KEY_N:
-				clock = fposmod(clock + 0.25, 1.0)
+				clock += 0.125
+				_wrap_day()
 			KEY_R:
 				sfx.next_radio()
 			KEY_H:
@@ -1479,6 +1886,10 @@ func _drive(dt: float) -> void:
 		var d := _read_dir()
 		thr = -d.y
 		steer = d.x
+	if drunk > 0.0:
+		steer = clampf(steer + sin(time * 1.3) * 0.7 * minf(1.0, drunk / 15.0), -1.0, 1.0)
+		if randf() < dt * 0.25:
+			crime(3.0, pcar.pos)
 	pcar.physics(dt, thr, steer, hand)
 	sfx.engine_rpm(absf(pcar.speed) / float(pcar.SPEC[pcar.body][0]), absf(thr))
 	player.pos = pcar.pos
@@ -1491,7 +1902,7 @@ func start_game() -> void:
 	state = "play"
 	sfx.play("notify")
 	if stats["missions"] == 0 and _demo == "":
-		hud.headline("Szara Strefa", "Masz %s zł długu i sześć dych w kieszeni. Weź zlecenie z tablicy ogłoszeń: strzałka pokaże najbliższą. Spłać dług w Kasie na Rynku." % hud.fmt(debt))
+		hud.headline("Szara Strefa", "Masz %s zł długu i sześć dych w kieszeni. Weź zlecenie z tablicy ogłoszeń: strzałka pokaże najbliższą. Dług rośnie powoli i donikąd się nie spieszy." % hud.fmt(debt))
 
 
 func _process(delta: float) -> void:
@@ -1501,7 +1912,9 @@ func _process(delta: float) -> void:
 	for k in _steps:
 		if _autoplay > 0.0:
 			_autoplay_step(dt)
-		if state != "pause" and state != "map" and state != "shop":
+		if state == "bus":
+			_bus_tick(dt)
+		elif state != "pause" and state != "map" and state != "shop":
 			_update(dt)
 	hud.size = get_viewport().get_visible_rect().size
 	hud.queue_redraw()
@@ -1550,7 +1963,8 @@ func _night_target() -> float:
 func _update(dt: float) -> void:
 	time += dt
 	if _demo == "":
-		clock = fposmod(clock + dt / DAY_LEN, 1.0)
+		clock += dt / DAY_LEN
+		_wrap_day()
 		rain_t -= dt
 		if rain_t <= 0.0:
 			rain_target = 1.0 if rain_target < 0.5 and rng.randf() < 0.55 else 0.0
@@ -1577,6 +1991,13 @@ func _update(dt: float) -> void:
 			v.tick(dt)
 	_collide(dt)
 	combat.tick(dt)
+	crowd.tick(dt)
+	events.tick(dt)
+	if not _act_say.is_empty():
+		_act_say[1] -= dt
+		if _act_say[1] <= 0.0:
+			_act_say = []
+	drunk = maxf(0.0, drunk - dt)
 	_dir_t -= dt
 	if _dir_t <= 0.0:
 		_dir_t = 0.12
@@ -1599,6 +2020,9 @@ func _update(dt: float) -> void:
 
 
 func _play(dt: float) -> void:
+	var g: int = world.gmina_at(player_pos())
+	if g != gmina and g > 0:
+		_cross_border(g)
 	if pcar != null:
 		player.cd = maxf(0.0, player.cd - dt)
 		_drive(dt)
@@ -1606,6 +2030,8 @@ func _play(dt: float) -> void:
 		var d := _joy()
 		if d == Vector2.ZERO:
 			d = _read_dir()
+		if drunk > 0.0 and d != Vector2.ZERO:              # nogi maja wlasne zdanie
+			d = d.rotated(sin(time * 1.7) * 0.75 * minf(1.0, drunk / 15.0))
 		var v0: Vector2 = player.pos
 		player.tick(dt, d, Input.is_physical_key_pressed(KEY_SHIFT) or btn_sprint)
 		for v in vehicles:
@@ -1619,10 +2045,10 @@ func _play(dt: float) -> void:
 	_law(dt)
 	_update_pickups(dt)
 	if debt > 0.0:
-		debt = minf(DEBT_MAX, debt * (1.0 + INTEREST / 60.0 * dt))
+		debt *= 1.0 + INTEREST / 60.0 * dt
 		_wind_t -= dt
 		if _wind_t <= 0.0:
-			_wind_t = rng.randf_range(80.0, 130.0) * clampf(1.4 - debt / 30000.0, 0.6, 1.4)
+			_wind_t = rng.randf_range(170.0, 260.0) * clampf(1.2 - debt / 12000.0, 0.45, 1.2)
 			if not missions.active() or rng.randf() < 0.35:
 				if pcar != null and pcar.vel.length() > 3.0:
 					_spawn_chaser("windyk")
@@ -1660,8 +2086,8 @@ func _where() -> void:
 		var np: Array = world.nearest_place(pp)
 		if np[1] < 70.0:
 			best = np[0]
-		elif pp.distance_to(world.place_pos("Rynek")) < 330.0:
-			best = "Maków Mazowiecki"
+		elif pp.distance_to(world.center) < 330.0:
+			best = CITY[world.region][0]
 	if best != place:
 		place = best
 		if best != "":
@@ -1681,6 +2107,11 @@ func _update_camera(dt: float) -> void:
 	cam_pos = cam_pos.lerp(target, minf(1.0, dt * (6.0 if pcar == null else 5.0)))
 	var off := Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * shake * 0.35
 	cam.position = Vector3(cam_pos.x + off.x, CAM_HEIGHT, cam_pos.y + off.y)
+	if drunk > 0.0:
+		cam.rotation_degrees = Vector3(-90, 0, sin(time * 0.9) * 9.0 * minf(1.0, drunk / 15.0))
+		cam.position.x += sin(time * 1.1) * 0.5 * minf(1.0, drunk / 15.0)
+	elif cam.rotation_degrees.z != 0.0:
+		cam.rotation_degrees = Vector3(-90, 0, 0)
 	cam.fov = rad_to_deg(2.0 * atan(view_h * 0.5 / CAM_HEIGHT))
 
 
@@ -1698,10 +2129,11 @@ func _update_lights(dt: float) -> void:
 	_lamp_t -= dt
 	if _lamp_t <= 0.0:
 		_lamp_t = 0.4
-		_lamp_cache = world.nearest_lamps(cam_pos, 42)
+		_lamp_cache = world.nearest_lamps(cam_pos, 120)
 	lights.begin(cam_pos)
+	events.lights(lights)
 	for lp in _lamp_cache:
-		lights.point(lp, 4.6, Color(1.0, 0.78, 0.42), 0.62)
+		lights.point(lp, 6.6, world.lamp_color(lp), 0.86)
 	if pcar == null:
 		lights.point(player.pos, 2.6, Color(1.0, 0.90, 0.72), 0.6)
 	for v in vehicles:
@@ -1732,8 +2164,11 @@ func _update_shadows() -> void:
 	for v in vehicles:
 		if v.pos.distance_squared_to(cam_pos) < 900.0:
 			list.append([v.pos, v.width * 1.3, v.length * 1.14, v.rotation.y])
+	for w in crowd.people:
+		if w.pos.distance_squared_to(cam_pos) < 500.0:
+			list.append([w.pos, 0.56 * P, 0.56 * P, 0.0])
 	for q in list:
-		if i >= 100:
+		if i >= 420:
 			break
 		var p: Vector2 = q[0]
 		_shadow_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[3]) * Basis.from_scale(Vector3(q[1], 1.0, q[2])), Vector3(p.x + 0.07, 0.060, p.y + 0.06)))
@@ -1748,8 +2183,16 @@ func save_game() -> void:
 	var p := player_pos()
 	var f := FileAccess.open(SAVE, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"v": 1, "cash": cash, "debt": debt, "rep": rep, "done": missions.done, "ammo": player.ammo, "weapon": player.weapon,
+		f.store_string(JSON.stringify({"v": 2, "region": world.region, "day": day, "wstyd": wstyd, "cash": cash, "debt": debt, "rep": rep, "done": missions.done, "ammo": player.ammo, "weapon": player.weapon,
 			"hp": player.hp, "armor": player.armor, "clock": clock, "pos": [p.x, p.y], "stats": stats}))
+
+
+func _saved_region() -> String:
+	if FileAccess.file_exists(SAVE):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+		if d is Dictionary and CITY.has(d.get("region", "")):
+			return d["region"]
+	return "makow"
 
 
 func _load() -> void:
@@ -1760,6 +2203,11 @@ func _load() -> void:
 		return
 	cash = d.get("cash", cash)
 	debt = d.get("debt", debt)
+	day = int(d.get("day", day))
+	wstyd = int(d.get("wstyd", 0))
+	var old: bool = int(d.get("v", 1)) < 2
+	if old:                                                # zapis sprzed nowej mapy: mniejszy dlug i start na Rynku
+		debt = minf(debt, DEBT_START)
 	for k in d.get("rep", {}):
 		if rep.has(k):
 			rep[k] = float(d["rep"][k])
@@ -1775,6 +2223,8 @@ func _load() -> void:
 	clock = d.get("clock", clock)
 	for k in d.get("stats", {}):
 		stats[k] = int(d["stats"][k])
+	if old:
+		return
 	var p := Vector2(d["pos"][0], d["pos"][1])
 	player.pos = world.find_start(Vector2i(p))
 	player._sync()
@@ -1854,3 +2304,23 @@ func _run_demo() -> void:
 			cash = 2000
 		"mission":
 			missions.start(missions.LIST[1])
+		"bus":
+			cash = 500.0
+			var id := "ostroleka" if world.region == "makow" else "makow"
+			bus_to(id)
+			for i in 300:
+				_bus_tick(0.03)
+		"busmap":
+			hud.map_mode = "bus"
+			state = "map"
+		"event":
+			var e: Dictionary = events.running()
+			if not e.is_empty():
+				player.pos = _free_near(e["pos"] + Vector2(2.4, 3.2), 1.5)
+				player._sync()
+				_teleport_cleanup()
+				for i in 250:
+					events.tick(0.04)
+					crowd.tick(0.04)
+				view_h = 15.0
+				zoom = 1.8

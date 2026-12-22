@@ -18,7 +18,7 @@ func _initialize() -> void:
 	var t0 := Time.get_ticks_msec()
 	world.setup()
 	print("wczytanie mapy ms: ", Time.get_ticks_msec() - t0)
-	var c := Vector2(world.w, world.h) * 0.5
+	var c: Vector2 = world.center
 	var r_m: float = float(world.meta["radius"]) * Cfg.METRES_PER_TILE
 	_check(absf(r_m - 10000.0) < 60.0, "promien mapy to 10 km (%.0f m)" % r_m)
 	_check(absf(float(world.meta["mpt"]) - Cfg.METRES_PER_TILE) < 0.02, "skala siatki zgodna z gra (%.3f m/kafel)" % world.meta["mpt"])
@@ -30,24 +30,28 @@ func _initialize() -> void:
 	_check(ka > 7000.0 and ka < 9000.0, "Karniewo lezy %.1f km od Rynku" % (ka / 1000.0))
 	# siec drog
 	var roads = world.roads
+	var total := 0
+	for i in roads.nodes.size():
+		if roads._deg[i] > 0:
+			total += 1
 	var seen := {}
 	var st := [roads.nearest_node(ry)]
 	seen[st[0]] = true
 	while not st.is_empty():
-		for o in roads.adj.get(st.pop_back(), []):
+		for o in roads.neighbours(st.pop_back()):
 			if not seen.has(o[0]):
 				seen[o[0]] = true
 				st.append(o[0])
-	_check(seen.size() > roads.adj.size() * 0.98, "siec drog jest spojna (%d z %d wezlow)" % [seen.size(), roads.adj.size()])
-	for v in ["Karniewo", "Stary Szelków", "Szlasy-Łozino", "Czerwonka", "Dąbrówka", "Szwelice", "Chyliny"]:
+	_check(seen.size() > total * 0.98, "siec drog jest spojna (%d z %d wezlow)" % [seen.size(), total])
+	for v in ["Karniewo", "Stary Szelków", "Szlasy-Łozino", "Czerwonka Włościańska", "Krasnosielc", "Sypniewo", "Młynarze", "Rzewnie", "Płoniawy-Bramura", "Dąbrówka", "Szwelice", "Chyliny"]:
 		var rt: PackedVector2Array = roads.route(ry, world.place_pos(v))
 		var L := 0.0
 		for i in range(1, rt.size()):
 			L += rt[i].distance_to(rt[i - 1])
 		_check(rt.size() > 5 and L < ry.distance_to(world.place_pos(v)) * 1.7, "trasa Rynek - %s: %.1f km" % [v, L * Cfg.METRES_PER_TILE / 1000.0])
 	var names := {}
-	for w in roads.ways:
-		names[w["n"]] = true
+	for n in roads._names:
+		names[n] = true
 	for n in ["Przasnyska", "Adama Mickiewicza", "Warszawska", "Kolejowa"]:
 		_check(names.has(n), "ulica " + n)
 	# kolizje i chunki
@@ -56,13 +60,13 @@ func _initialize() -> void:
 	_check(not world.blocked(s, 0.13), "start nie jest w scianie")
 	_check(world.is_solid_at(Vector2(-5, 10)) and world.is_solid_at(Vector2(30, 30)), "poza mapa jest lito")
 	var inside := 0
-	for b in world._bld_index[Vector2i(floori(s.x / 24), floori(s.y / 24))]:
+	for b in world.buildings(Vector2i(floori(s.x / 32), floori(s.y / 32))):
 		if b.has("q") and world.is_solid_at(Vector2(b["q"][0], b["q"][1])):
 			inside += 1
 	_check(inside > 3, "srodki budynkow sa lite (%d)" % inside)
 	for j in [c + Vector2(900, 900), c - Vector2(1500, 300), c + Vector2(0, 2000)]:
 		world.build_all_near(j)
-	_check(world.chunk_count() <= 49, "chunki sa zwalniane (%d)" % world.chunk_count())
+	_check(world.chunk_count() <= 25, "chunki sa zwalniane (%d)" % world.chunk_count())
 	world.build_all_near(s)
 	var flow = FlowScript.new(world)
 	flow.start(s)
@@ -77,9 +81,9 @@ func _initialize() -> void:
 		var m: Dictionary = Models.car(bt, rng)
 		_check(absf(m["length"] * Cfg.METRES_PER_TILE - Models.CAR_REAL_M[bt]) < 0.05, "%s: %.1f m" % [Models.BODY_NAMES[bt], m["length"] * Cfg.METRES_PER_TILE])
 	var rw: float = 0.0
-	for w in roads.ways:
-		if w["k"] == 0:
-			rw = float(w["w"]) * Cfg.METRES_PER_TILE
+	for i in roads.way_count():
+		if roads.kind(i) == 0 and not roads.one_way(i):
+			rw = roads.width(i) * Cfg.METRES_PER_TILE
 			break
 	_check(rw > 6.5 and rw < 10.0, "droga krajowa ma %.1f m jezdni" % rw)
 	# zawartosc
@@ -90,19 +94,52 @@ func _initialize() -> void:
 			_check(Weapons.LIST.has(g), "  bron " + g)
 	_check(Weapons.ORDER.size() >= 15, "bronie gracza (%d)" % Weapons.ORDER.size())
 	var ids := {}
-	var kinds := ["goto", "steal", "bring", "ko", "chase", "collect", "smash", "lose", "survive", "race"]
-	for m in Missions.LIST:
+	var kinds := ["goto", "steal", "bring", "ko", "chase", "collect", "smash", "lose", "survive", "race", "bus", "act"]
+	for m in Missions.LIST + Missions.GUEST:
 		ids[m["id"]] = true
 		var good := true
 		for q in m["steps"]:
 			good = good and kinds.has(q["t"])
-			for k in ([q["at"]] if q.has("at") else []) + (q["pts"] if q.has("pts") else []):
+			for k in ([q["at"]] if q.has("at") and not m.has("guest") else []) + (q["pts"] if q.has("pts") else []):
 				if not (k as String).begins_with("hq:"):
 					good = good and _known(world, k)
 		_check(good, "zlecenie „%s”" % m["title"])
-	_check(ids.size() == Missions.LIST.size() and ids.size() >= 25, "zlecenia (%d)" % ids.size())
+	_check(ids.size() == Missions.LIST.size() + Missions.GUEST.size() and ids.size() >= 33, "zlecenia (%d)" % ids.size())
+	_regions(world)
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
+
+
+## Kazde miasto: promien 10 km, spojna siec drog, dworzec przy drodze, ludzie, zabudowa, trasy autobusow do wszystkich pozostalych.
+func _regions(world) -> void:
+	var rt: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/routes.json"))
+	var ids := ["makow", "pultusk", "przasnysz", "ciechanow", "rozan", "ostroleka", "mlawa", "serock"]
+	_check(rt.size() == 28, "trasy autobusow miedzy wszystkimi parami miast (%d)" % rt.size())
+	var gm := {}
+	for g in world.gminas:
+		if g is Array and g[1] == "makowski":
+			gm[g[0]] = true
+	_check(gm.size() == 10, "gminy powiatu makowskiego na mapie: %s" % ", ".join(gm.keys()))
+	for id in ids:
+		var t0 := Time.get_ticks_msec()
+		world.set_region(id)
+		var ms := Time.get_ticks_msec() - t0
+		var good := 0
+		for k in 48:                                        # czy teren siega 10 km w kazda strone
+			var q: Vector2 = world.center + Vector2.from_angle(TAU * k / 48.0) * (9900.0 / 4.32)
+			if world.class_at(q) != 13:
+				good += 1
+		_check(good >= (44 if id == "makow" else 48), "%s: teren w promieniu 10 km (%d/48 kierunkow), %d budynkow, %d km drog, %d miejscowosci, wczytanie %d ms" % [
+			world.meta["name"], good, world.building_count(), world.meta["km"], world.places.size(), ms])
+		var s: Vector2 = world.roadside(world.station, 0.9)
+		world.build_all_near(s)
+		_check(not world.blocked(s, 0.12) and s.distance_to(world.center) * 4.32 < 5000.0, "  dworzec %.1f km od centrum" % (s.distance_to(world.center) * 0.00432))
+		var far := 0
+		for p in world.places:
+			if world.roads.route(s, p[1]).size() > 2:
+				far += 1
+		_check(far >= world.places.size() * 0.97, "  dojazd do miejscowosci: %d z %d" % [far, world.places.size()])
+		_check(world.poi.has("church") and world.poi.has("shop") and world.poi.has("pitch") and world.poi.has("bar"), "  koscioly, sklepy, boiska, bary")
 
 
 func _known(world, k: String) -> bool:

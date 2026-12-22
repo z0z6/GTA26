@@ -457,6 +457,8 @@ func add_zone(p: Vector2, r: float, t: float) -> void:
 
 # ------------------------------------------------------------------ wybuch
 func blast(p: Vector2, r: float, dmg: float, by) -> void:
+	game.crowd.promote_near(p, r)
+	game.crowd.alarm(p, r + 12.0)
 	game.fx.explosion(p, r)
 	game.sfx.at("boom", p, 1.0)
 	for a in game.actors:

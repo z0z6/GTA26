@@ -24,6 +24,7 @@ const LOOKS := {
 	"rrr": ["#ee6a1c", "#2b3038", 0, 8, 0, 1.0, 1.02, "#f4f0c0"],
 	"kok": ["#e6cf2a", "#3d6d8a", 3, 11, 0, 0.98, 1.05, "#3d6d8a"],
 	"krasnale": ["#2f6fb5", "#5a3b24", 0, 7, 0, 0.62, 1.25, "#cf2f3a"],
+	"lokalsi": ["#3a4a6a", "#2a2c31", 0, 3, 0, 1.03, 1.1, "#e8e4da"],
 	"straz": ["#5f7f3a", "#2c3324", 0, 12, 0, 1.0, 1.08, "#e8e060"],
 	"policja": ["#1f3557", "#16243c", 0, 12, 0, 1.04, 1.08, "#d9dde2"],
 	"prewencja": ["#22262c", "#1a1d22", 0, 6, 10, 1.08, 1.25, "#4f7dff"],
@@ -92,6 +93,16 @@ static func person(kind: String, rng: RandomNumberGenerator, boss := false) -> D
 		"kom":
 			top = _c("#2f5a35"); bottom = _c("#27402c"); outfit = 2; accessory = 6; hair_style = 3
 			cap_col = _c("#2f5a35"); sc = 1.14; width = 1.12; tie = _c("#b02a2a"); nm = "Komornik"
+		"kid":
+			sc = rng.randf_range(0.70, 0.80); hair_style = rng.randi() % 3; accessory = 3; nm = "Uczeń"
+		"med":
+			top = _c("#f2f4f4"); bottom = _c("#7fb0a8"); outfit = 1 if rng.randf() < 0.5 else 0; hair_style = rng.randi() % 2; nm = "Personel"
+		"fanA", "plA":
+			top = _c("#c8372d"); bottom = _c("#f0eee6"); hair_style = 3 if kind == "fanA" else rng.randi() % 3; cap_col = top; nm = "Kibic"; sc = 1.0
+		"fanB", "plB":
+			top = _c("#2f62b8"); bottom = _c("#1d2f55"); hair_style = 3 if kind == "fanB" else rng.randi() % 3; cap_col = top; nm = "Kibic"; sc = 1.0
+		"ref":
+			top = _c("#17181b"); bottom = _c("#17181b"); hair_style = 0; sc = 1.0; nm = "Sędzia"
 		"npc":
 			var r := rng.randf()
 			if r < 0.12:

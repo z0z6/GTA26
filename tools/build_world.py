@@ -351,7 +351,7 @@ def region(cid, path):
         if f.kind != "poly":
             continue
         t = f.tags; p = None
-        if t.get("leisure") == "pitch" and "soccer" in t.get("sport", "soccer"):
+        if t.get("leisure") == "pitch" and "soccer" in t.get("sport", "soccer") or t.get("leisure") in ("stadium", "sports_centre") and t.get("sport") == "soccer" and "building" not in t:
             p = T(f.rings[0]); (cx, cy), (w_, h_), a = cv2.minAreaRect(p.astype(np.float32))
             if w_ < h_:
                 w_, h_, a = h_, w_, a + 90
@@ -465,7 +465,7 @@ def overview(cid, meta, cls, und, ND, ways, G, inside):
     for y in range(0, H // ov, 512):                  # pasami, zeby nie trzymac calosci RGB w pamieci
         s = np.where(cls[y * ov:(y + 512) * ov] == 12, 12, und[y * ov:(y + 512) * ov]); s = s[: s.shape[0] // ov * ov, : W // ov * ov]
         a = cv2.resize(pal[s], (W // ov, s.shape[0] // ov), interpolation=cv2.INTER_AREA); img[y:y + a.shape[0]] = a
-    g = cv2.resize(G, (W // ov, H // ov), interpolation=cv2.INTER_NEAREST); e = (cv2.morphologyEx(g, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0) & (img.sum(2) > 45)
+    g = cv2.resize(G, (W // ov, H // ov), interpolation=cv2.INTER_NEAREST); e = (cv2.morphologyEx(g, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0) & (img.sum(2) > 60)
     img[e] = (150, 90, 170)
     for k, col, th in ((9, (90, 90, 100), 1), (6, (118, 112, 110), 1), (4, (158, 152, 150), 1), (5, (158, 152, 150), 1), (3, (148, 142, 140), 1), (2, (180, 208, 214), 2), (1, (120, 214, 240), 2), (0, (80, 160, 246), 3)):
         for w in ways:

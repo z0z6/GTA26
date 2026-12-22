@@ -5,6 +5,54 @@ extends RefCounted
 ##   ko     poloz n ludzi frakcji fac  chase  dogon i rozbij uciekajace auto     collect  zbierz n rzeczy w promieniu rad
 ##   smash  rozwal n obiektow          lose   zgub sluzby (heat = minimalny dym)  survive  wytrzymaj time sekund z falami fac
 ##   race   przejedz punkty pts w czasie time
+##   bus    pojedz autobusem do miasta to     act    stoj w miejscu przez hold s (say = dymki, wstyd, heat, drunk, cash, fx)
+## Miejsce "poi:rodzaj" to najblizszy srodka miasta punkt z mapy (drogeria, bar, park...), "dworzec" to dworzec autobusowy.
+
+## Na goscinnych wystepach: wyjazdy autobusem do sasiednich miast. Zart jest zawsze z naszego bohatera, nie z gospodarzy.
+const GUEST := [
+	{"id": "gos1", "fac": "", "guest": true, "tier": 1, "title": "Zapach sukcesu", "pay": 700, "intro": "Ciocia ma imieniny, a ty masz sześć dych i zero honoru. W Ciechanowie nikt cię nie zna. Jeszcze.",
+		"steps": [{"t": "bus", "to": "ciechanow", "txt": "Pojedź PKS-em do Ciechanowa"},
+			{"t": "act", "at": "poi:drug", "hold": 5.0, "say": ["Ja tylko oglądam.", "Ten tester jest darmowy, prawda?", "Do kieszeni samo wpadło!"], "wstyd": 2, "heat": 2, "txt": "Wynieś perfumy z drogerii (stój przy wejściu)"},
+			{"t": "lose", "heat": 2, "txt": "Alarm wyje, pachniesz na kilometr. Zgub służby"}, {"t": "bus", "to": "makow", "txt": "Wróć z łupem do Makowa"},
+			{"t": "act", "at": "Osiedle Polna", "hold": 3.5, "say": ["Sto lat, ciociu!", "To jest tester. Pusty.", "Liczy się gest…"], "wstyd": 1, "txt": "Wręcz cioci prezent na Osiedlu Polna"}]},
+	{"id": "gos2", "fac": "", "guest": true, "tier": 1, "title": "Rower w stanie idealnym", "pay": 650, "intro": "Rower nie ma łańcucha, hamulców ani przyszłości. Za to Pułtusk ma długi rynek i dużo ludzi. Ktoś się skusi.",
+		"steps": [{"t": "bus", "to": "pultusk", "txt": "Zawieź rower PKS-em do Pułtuska"},
+			{"t": "act", "at": "Centrum", "hold": 4.5, "say": ["Igła, dziadek jeździł do kościoła!", "Pan żartuje?", "Hamulce są dla niepewnych siebie."], "wstyd": 1, "txt": "Zagadaj pierwszego kupca"},
+			{"t": "act", "at": "poi:market", "hold": 4.5, "say": ["Łańcuch jest w zestawie. W innym zestawie.", "To jest hulajnoga?", "Rower minimalistyczny!"], "wstyd": 1, "txt": "Spróbuj na targu"},
+			{"t": "act", "at": "poi:park", "hold": 4.5, "say": ["Biorę. Na złom.", "Dwanaście złotych i kanapka.", "Interes życia!"], "wstyd": 1, "cash": 12, "txt": "Ostatnia szansa: park"},
+			{"t": "ko", "at": "poi:park", "fac": "lokalsi", "n": 3, "txt": "Kupiec przejechał metr. Koledzy kupca chcą zwrotu"}, {"t": "bus", "to": "makow", "txt": "Wracaj, zanim znajdą paragon"}]},
+	{"id": "gos3", "fac": "", "guest": true, "tier": 1, "title": "Wieczór kulturalny", "pay": 800, "intro": "Kolega z Ostrołęki obiecał koncert. Koncertu nie ma, jest bufet. Co mogłoby pójść nie tak?",
+		"steps": [{"t": "bus", "to": "ostroleka", "txt": "Pojedź PKS-em do Ostrołęki"},
+			{"t": "act", "at": "poi:bar", "hold": 6.0, "say": ["Tylko jedno, bo prowadzę. Rozmowę.", "Za Maków!", "Za Ostrołękę!", "Za kierowcę autobusu!"], "wstyd": 1, "drunk": 100.0, "txt": "Bufet: wypij za zdrowie wszystkich"},
+			{"t": "act", "at": "poi:office", "hold": 6.0, "say": ["LAAA, LA LA LAAA!", "Znacie ten kawałek?!", "Panie, tu ludzie pracują!"], "wstyd": 3, "heat": 1, "drunk": 80.0, "txt": "Zaśpiewaj pod urzędem"},
+			{"t": "lose", "heat": 1, "txt": "Oddal się dostojnie, w miarę możliwości"}, {"t": "act", "at": "dworzec", "hold": 4.0, "say": ["Ławka przyjmie wszystko.", "To nie moje buty."], "wstyd": 1, "txt": "Prześpij się na ławce na dworcu"},
+			{"t": "bus", "to": "makow", "txt": "Wróć do Makowa. Nie śpiewaj w autobusie"}]},
+	{"id": "gos4", "fac": "", "guest": true, "tier": 2, "title": "Wesele, na które nikt nie prosił", "pay": 900, "intro": "W Przasnyszu wesele na dwieście osób. Jedna więcej nie zrobi różnicy. Kuzyn ze strony panny młodej, w razie czego.",
+		"steps": [{"t": "bus", "to": "przasnysz", "txt": "Pojedź PKS-em do Przasnysza"},
+			{"t": "act", "at": "poi:church", "hold": 4.0, "say": ["Gorzko! Gorzko!", "A pan to od kogo?", "Od… Grażyny."], "wstyd": 2, "txt": "Wmieszaj się w gości pod kościołem"},
+			{"t": "collect", "at": "poi:church", "rad": 24, "n": 6, "item": "kotlet schabowy", "time": 170, "txt": "Zbierz schabowe na wynos"},
+			{"t": "survive", "fac": "lokalsi", "time": 40, "txt": "Wujek Grażyny ma pytania. Wytrzymaj"}, {"t": "bus", "to": "makow", "txt": "Wróć do Makowa z kotletami"}]},
+	{"id": "gos5", "fac": "", "guest": true, "tier": 2, "title": "Rekonstrukcja na własną rękę", "pay": 950, "intro": "W Mławie robią rekonstrukcje bitew. Ty masz garnek na głowę i dobre chęci. Dziś wprawdzie nic nie rekonstruują.",
+		"steps": [{"t": "bus", "to": "mlawa", "txt": "Pojedź PKS-em do Mławy"},
+			{"t": "act", "at": "Centrum", "hold": 5.0, "say": ["ZA MAKÓW! NAPRZÓD!", "Proszę pana, to jest postój taksówek.", "Poddajcie się po dobroci!"], "wstyd": 3, "heat": 1, "txt": "Przypuść szarżę w centrum"},
+			{"t": "smash", "at": "poi:park", "rad": 26, "n": 4, "item": "tablica informacyjna", "txt": "Zdobądź umocnienia (tablice w parku)"},
+			{"t": "lose", "heat": 2, "txt": "Taktyczny odwrót: zgub służby"}, {"t": "bus", "to": "makow", "txt": "Wróć do Makowa jako weteran"}]},
+	{"id": "gos6", "fac": "", "guest": true, "tier": 2, "title": "Parawaning ofensywny", "pay": 950, "intro": "Nad zalewem w Serocku liczy się tylko to, kto pierwszy zajmie plażę. Masz pięć parawanów i zero wstydu. No, prawie zero.",
+		"steps": [{"t": "bus", "to": "serock", "txt": "Pojedź PKS-em do Serocka"},
+			{"t": "collect", "at": "Centrum", "rad": 45, "n": 5, "item": "cudzy parawan", "time": 260, "txt": "Pozbieraj „bezpańskie” parawany"},
+			{"t": "act", "at": "poi:park", "hold": 5.0, "say": ["Zajęte! Stąd do Zegrza!", "Panie, tu są ludzie!", "Był parawan? Był. Koniec dyskusji."], "wstyd": 3, "txt": "Rozstaw się na najlepszym miejscu"},
+			{"t": "survive", "fac": "lokalsi", "time": 45, "txt": "Broń parawanu do ostatniego kołka"}, {"t": "bus", "to": "makow", "txt": "Wróć do Makowa, opalony z jednej strony"}]},
+	{"id": "gos7", "fac": "", "guest": true, "tier": 2, "title": "Król butelkomatu", "pay": 850, "intro": "W Różanie butelkomat podobno przyjmuje wszystko. Nazbieraj butelek i pokaż im, jak się robi interesy po makowsku.",
+		"steps": [{"t": "bus", "to": "rozan", "txt": "Pojedź PKS-em do Różana"},
+			{"t": "collect", "at": "Centrum", "rad": 40, "n": 7, "item": "butelka zwrotna", "time": 260, "txt": "Zbierz butelki po mieście"},
+			{"t": "act", "at": "poi:shop", "hold": 6.0, "say": ["Opakowanie nierozpoznane.", "To jest wazon, proszę pana.", "Wezwać kierownika!", "Kierownik jest na urlopie."], "wstyd": 2, "cash": 3, "txt": "Kłóć się z butelkomatem"},
+			{"t": "act", "at": "poi:church", "hold": 3.5, "say": ["Zbieram na bilet powrotny.", "A te butelki?", "To hobby."], "wstyd": 1, "cash": 20, "txt": "Uzbieraj na bilet powrotny"}, {"t": "bus", "to": "makow", "txt": "Wróć do Makowa bogatszy o 23 zł"}]},
+	{"id": "gos8", "fac": "", "guest": true, "tier": 3, "title": "Trasa pożegnalna", "pay": 2600, "intro": "Ludzie pytają, kiedy wrócisz. Głównie po to, żeby zdążyć zamknąć sklepy. Trzy miasta, trzy przeprosiny.",
+		"steps": [{"t": "bus", "to": "ciechanow", "txt": "Ciechanów: pojedź przeprosić drogerię"}, {"t": "act", "at": "poi:drug", "hold": 4.0, "say": ["Przepraszam za perfumy.", "A za tamtą sobotę?", "Za sobotę też."], "wstyd": -3, "txt": "Przeproś w drogerii"},
+			{"t": "bus", "to": "pultusk", "txt": "Pułtusk: oddaj za rower"}, {"t": "act", "at": "Centrum", "hold": 4.0, "say": ["Oddaję dwanaście złotych.", "Rower też pan zabierze.", "Tego się bałem."], "wstyd": -3, "txt": "Rozlicz się na rynku"},
+			{"t": "bus", "to": "ostroleka", "txt": "Ostrołęka: wróć pod urząd, na trzeźwo"}, {"t": "act", "at": "poi:office", "hold": 5.0, "say": ["Przyszedłem przeprosić.", "Tylko niech pan nie śpiewa.", "…LAAA!"], "wstyd": -2, "txt": "Przeproś pod urzędem"},
+			{"t": "bus", "to": "makow", "txt": "Wróć do domu z czystym sumieniem"}]},
+]
 
 const LIST := [
 	{"id": "fer1", "fac": "ferajna", "tier": 1, "title": "Zimny łokieć", "pay": 900, "intro": "Pod Zalewem stoi furgon bez opieki. Przyprowadź go na rampę, zanim ktoś go zje.",
@@ -16,7 +64,7 @@ const LIST := [
 	{"id": "wid1", "fac": "widlaki", "tier": 1, "title": "Traktor marnotrawny", "pay": 900, "intro": "Nasz traktor został w Chylinach po weselu. Tęskni. Przyprowadź go do domu.",
 		"steps": [{"t": "steal", "at": "Chyliny", "body": 9, "txt": "Znajdź traktor w Chylinach"}, {"t": "bring", "at": "hq:widlaki", "txt": "Odprowadź traktor do Słoniaw"}]},
 	{"id": "wid2", "fac": "widlaki", "tier": 2, "title": "Buraczana sprawiedliwość", "pay": 1800, "intro": "Worki buraków pospadały przy Żabinie. Każdy ma numer. Liczymy na ciebie i liczymy worki.",
-		"steps": [{"t": "collect", "at": "Żabin", "rad": 70, "n": 6, "item": "worek buraków", "txt": "Zbierz worki buraków koło Żabina"}, {"t": "goto", "at": "hq:widlaki", "txt": "Odwieź buraki", "time": 240}]},
+		"steps": [{"t": "collect", "at": "Żabin Łukowski", "rad": 70, "n": 6, "item": "worek buraków", "txt": "Zbierz worki buraków koło Żabina"}, {"t": "goto", "at": "hq:widlaki", "txt": "Odwieź buraki", "time": 560}]},
 	{"id": "wid3", "fac": "widlaki", "tier": 3, "title": "Dożynki", "pay": 4000, "intro": "Krasnale szykują najazd na święto plonów. Ma zostać plon, a nie krasnale.",
 		"steps": [{"t": "goto", "at": "hq:widlaki", "txt": "Stań na placu dożynek"}, {"t": "survive", "fac": "krasnale", "time": 70, "txt": "Obroń dożynki"}, {"t": "ko", "at": "Jankowo", "fac": "krasnale", "n": 7, "boss": true, "txt": "Znajdź Gipsowego Edka w Jankowie"}]},
 	{"id": "bra1", "fac": "bractwo", "tier": 1, "title": "Dostawa na gorąco", "pay": 1000, "intro": "Pięć zapiekanek, pięć adresów, jeden termos. Zimna zapiekanka to herezja.",
@@ -28,7 +76,7 @@ const LIST := [
 	{"id": "zak1", "fac": "zakon", "tier": 1, "title": "Zwarcie", "pay": 1000, "intro": "Trzy skrzynki przy szpitalu szumią nie w tej tonacji. Ucisz je.",
 		"steps": [{"t": "smash", "at": "Szpital", "rad": 40, "n": 3, "item": "skrzynka elektryczna", "txt": "Rozwal fałszujące skrzynki"}, {"t": "goto", "at": "hq:zakon", "txt": "Zdaj raport"}]},
 	{"id": "zak2", "fac": "zakon", "tier": 2, "title": "Pielgrzymka do słupa", "pay": 2300, "intro": "W Czerwonce stoi najpiękniejszy słup w powiecie. Zdobądź autobus i zawieź wiernych.",
-		"steps": [{"t": "steal", "at": "Rynek", "body": 8, "txt": "Pożycz autobus z Rynku"}, {"t": "bring", "at": "hq:zakon", "txt": "Zabierz wiernych z Grzanki"}, {"t": "bring", "at": "Czerwonka", "txt": "Zawieź pielgrzymkę do Czerwonki", "time": 420}]},
+		"steps": [{"t": "steal", "at": "Rynek", "body": 8, "txt": "Pożycz autobus z Rynku"}, {"t": "bring", "at": "hq:zakon", "txt": "Zabierz wiernych z Grzanki"}, {"t": "bring", "at": "Czerwonka Włościańska", "txt": "Zawieź pielgrzymkę do Czerwonki", "time": 420}]},
 	{"id": "zak3", "fac": "zakon", "tier": 3, "title": "Pełna moc", "pay": 4400, "intro": "Potrzebujemy, żeby całe miasto patrzyło w drugą stronę. Narób dymu, a potem zgaś Bractwo.",
 		"steps": [{"t": "lose", "heat": 3, "txt": "Narobiłeś dymu. Teraz zgub służby"}, {"t": "ko", "at": "hq:bractwo", "fac": "bractwo", "n": 7, "boss": true, "txt": "Zgaś piec Bractwa"}]},
 	{"id": "pss1", "fac": "pss", "tier": 1, "title": "Cisza nocna", "pay": 950, "intro": "Ruch Ronda gra marsze z głośników przy rondzie. Proszę je wyłączyć. Młotkiem.",
@@ -36,7 +84,7 @@ const LIST := [
 	{"id": "pss2", "fac": "pss", "tier": 2, "title": "Kto tak trąbi?", "pay": 2000, "intro": "Ktoś jeździ po Makowicy i trąbi. Bez powodu. Spraw, żeby auto zamilkło.",
 		"steps": [{"t": "chase", "at": "Makowica", "body": 2, "fac": "rrr", "txt": "Ucisz trąbiące auto"}, {"t": "lose", "heat": 1, "txt": "Oddal się bez szumu"}]},
 	{"id": "pss3", "fac": "pss", "tier": 3, "title": "Osiem podpisów", "pay": 4000, "intro": "Do uchwały o zakazie kichania brakuje ośmiu podpisów. Wiatr je rozwiał po Szlasach. Ruch Ronda też szuka.",
-		"steps": [{"t": "collect", "at": "Szlasy-Łozino", "rad": 60, "n": 8, "item": "podpis", "txt": "Zbierz podpisy w Szlasach-Łozinie"}, {"t": "survive", "fac": "rrr", "time": 55, "txt": "Odeprzyj zwolenników ronda"}, {"t": "goto", "at": "hq:pss", "txt": "Dostarcz podpisy", "time": 420}]},
+		"steps": [{"t": "collect", "at": "Szlasy-Łozino", "rad": 60, "n": 8, "item": "podpis", "txt": "Zbierz podpisy w Szlasach-Łozinie"}, {"t": "survive", "fac": "rrr", "time": 55, "txt": "Odeprzyj zwolenników ronda"}, {"t": "goto", "at": "hq:pss", "txt": "Dostarcz podpisy", "time": 480}]},
 	{"id": "rrr1", "fac": "rrr", "tier": 1, "title": "Objazd", "pay": 1000, "intro": "Pokaż miastu, że w kółko jest szybciej. Sześć punktów, jedno okrążenie.",
 		"steps": [{"t": "race", "pts": ["Stadion", "Park Sapera", "Osiedle Polna", "Szpital", "Osiedle Rzemiosła", "hq:rrr"], "time": 330, "txt": "Objedź miasto dookoła"}]},
 	{"id": "rrr2", "fac": "rrr", "tier": 2, "title": "Rondo tam, gdzie go nie ma", "pay": 2400, "intro": "W Szwelicach mają zwykłe skrzyżowanie. Wstyd. Zawieź im ciężarówkę z wyspą centralną.",
@@ -100,6 +148,17 @@ static func need(tier: int) -> int:
 	return [-15, -15, 20, 50][clampi(tier, 0, 3)]
 
 
+## Kolejny wyjazd: pierwszy nieukonczony, potem powtorki.
+func offer_guest() -> Dictionary:
+	for m in GUEST:
+		if not done.has(m["id"]):
+			return m
+	var r: Dictionary = GUEST[game.rng.randi() % GUEST.size()].duplicate(true)
+	r["pay"] = int(r["pay"] * 0.6)
+	r["again"] = true
+	return r
+
+
 func start(m: Dictionary) -> void:
 	cur = m.duplicate(true)
 	step = -1
@@ -123,6 +182,12 @@ func _next() -> void:
 	if s.has("at"):
 		target = game.resolve(s["at"])
 	match s["t"]:
+		"bus":
+			target = game.world.station if game.world.region != s["to"] else Vector2.INF
+		"act":
+			target = game.act_place(s["at"])
+			st["hold"] = 0.0
+			st["say"] = 0
 		"steal":
 			var p: Vector2 = game.world.roadside(target, 0.5)
 			var r: Dictionary = game.world.roads.nearest(p, 60.0)
@@ -175,6 +240,23 @@ func tick(dt: float) -> void:
 				fail("Czas minął")
 			return
 	match s["t"]:
+		"bus":
+			if game.world.region == s["to"]:
+				_next()
+			else:
+				target = game.world.station
+		"act":
+			if game.pcar == null and p.distance_to(target) < 1.7:
+				var n: int = (s["say"] as Array).size()
+				st["hold"] += dt
+				if st["say"] < n and st["hold"] >= float(s["hold"]) * st["say"] / n:
+					game.act_say(s["say"][st["say"]], st["say"], target)
+					st["say"] += 1
+				if st["hold"] >= float(s["hold"]):
+					game.on_act(s)
+					_next()
+			elif st["hold"] > 0.0:
+				st["hold"] = maxf(0.0, st["hold"] - dt)
 		"goto":
 			if p.distance_to(target) < 2.4:
 				_next()
@@ -281,6 +363,9 @@ func objective() -> String:
 			t += "  ·  %d/%d" % [int(s["n"]) - st["props"].size(), int(s["n"])]
 		"race":
 			t += "  ·  %d/%d" % [st["i"], (s["pts"] as Array).size()]
+		"act":
+			if st["hold"] > 0.0:
+				t += "  ·  %d%%" % int(100.0 * st["hold"] / float(s["hold"]))
 		"bring":
 			if st.has("wp"):
 				t = "Wróć do auta"

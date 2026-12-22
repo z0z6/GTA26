@@ -12,6 +12,7 @@ const WALLS := [
 	["#c9c8c2", "#bfc3c4", "#d0cdc2", "#b9bdb8", "#c8c4b6", "#c0c5c8"],   # 3 wielka plyta
 	["#a9b0b8", "#9ea6ad", "#b8b4a8", "#8f98a0", "#b0b6b2", "#a4a8a0"],   # 4 hala
 	["#e2cfa0", "#d8b88a", "#e8d9b8", "#cdb596", "#dcc3a6", "#e6d2b0"],   # 5 kamienica
+	["#e9dfc6", "#b5603f", "#efe8d8", "#a85a3e", "#ddd2ba", "#c06a48"],   # 6 kosciol
 ]
 const ROOF_PITCHED := ["#99523c", "#7d4636", "#5c4d45", "#54575b", "#6a5a4c"]
 const ROOF_FLAT := ["#7a7d80", "#5d6366", "#8e9091", "#a1695a", "#6e7e68", "#8a7f74", "#4f5458"]
@@ -75,6 +76,8 @@ static func _add_building(mb, b: Dictionary, ox: float, oz: float) -> void:
 	var seed_v: int = int(absf(flat[0] * 131.0 + flat[1] * 71.0)) + floors * 7
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
+	if style == 6:
+		_add_tower(mb, b, pts, H, wall_c, area, rng)
 	if roof_type != 0 and b.has("q"):
 		var q: Array = b["q"]
 		_add_pitched_roof(mb, Vector2(q[0] - ox, q[1] - oz), q[2], q[3], q[4], H, wall_c,
@@ -82,6 +85,41 @@ static func _add_building(mb, b: Dictionary, ox: float, oz: float) -> void:
 	else:
 		var fc: Color = _flat_cols[int(b["c"]) % _flat_cols.size()]
 		_add_flat_roof(mb, pts, H, fc, rng, style, area)
+
+
+## Wieza koscielna z iglica i krzyzem na koncu nawy.
+static func _add_tower(mb, b: Dictionary, pts: PackedVector2Array, H: float, wall_c: Color, area: float, rng: RandomNumberGenerator) -> void:
+	var c := Vector2.ZERO
+	for p in pts:
+		c += p / pts.size()
+	var r := clampf(sqrt(area) * 0.13, 0.32, 0.85)
+	var ang := 0.0
+	var t := c
+	if b.has("q"):
+		var q: Array = b["q"]
+		ang = q[4]
+		t = c + Vector2.from_angle(ang) * (float(q[2]) - r) * (-1.0 if cos(ang) >= 0.0 else 1.0)
+	else:
+		for p in pts:
+			if p.distance_to(c) > t.distance_to(c):
+				t = p
+		t = t.lerp(c, 0.3)
+	var u := Vector2.from_angle(ang) * r
+	var v := Vector2(-u.y, u.x)
+	var sq := PackedVector2Array([t - u - v, t + u - v, t + u + v, t - u + v])
+	if _signed_area(sq) < 0.0:
+		sq.reverse()
+	var th := H * 1.75
+	_add_walls(mb, sq, th, wall_c, Vector2(th, 6.0))
+	var top := Vector3(t.x, th + r * 3.4, t.y)
+	for i in 4:
+		var a := (sq[i] - t) * 1.1 + t
+		var d := (sq[(i + 1) % 4] - t) * 1.1 + t
+		mb.tri(Vector3(a.x, th, a.y), Vector3(d.x, th, d.y), top, _col(Color("#4f6a62"), K_SHEET))
+	mb.planar_uv = true
+	mb.box(top + Vector3(0, 0.05, 0), Vector3(0.05, 0.3, 0.05), Color(0.85, 0.72, 0.3, K_SHEET))
+	mb.box(top + Vector3(0, 0.12, 0), Vector3(0.26, 0.05, 0.05), Color(0.85, 0.72, 0.3, K_SHEET))
+	mb.planar_uv = false
 
 
 static func _signed_area(p: PackedVector2Array) -> float:

@@ -7,7 +7,7 @@ config/name="Szara Strefa"
 config/description="Maków Mazowiecki i okolice w promieniu 10 km. Mapa: autorzy OpenStreetMap, ODbL."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [display]
 

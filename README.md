@@ -1,7 +1,7 @@
 # Szara Strefa
 
-Gra akcji z widokiem z góry, w pełni oryginalna, osadzona w prawdziwym Makowie Mazowieckim i okolicy w promieniu 10 km.
-Masz 12 480 zł długu, sześć dych w kieszeni i osiem skłóconych frakcji, z których każda ma dla ciebie robotę.
+Gra akcji z widokiem z góry, w pełni oryginalna, osadzona w prawdziwym Makowie Mazowieckim, całym powiecie makowskim i siedmiu
+pobliskich miastach. Masz 1000 zł długu, który rośnie powoli i bez końca, sześć dych w kieszeni i osiem skłóconych frakcji, z których każda ma dla ciebie robotę.
 Silnik: Godot 4.4 (GDScript, renderer Compatibility). Windows, Linux, Android, przeglądarka.
 
 ## Uruchomienie i sterowanie
@@ -20,7 +20,16 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 
 ## Co jest w grze
 
-- **Mapa**: 63 wsie, ok. 465 km przejezdnych dróg, 6,7 tys. budynków, Orzyc, Zalew, lasy. 1 kafel = 4,32 m, człowiek ma 1,75 m,
+- **Osiem prawdziwych map** z OpenStreetMap: Maków z powiatem makowskim (338 miejscowości, 1394 km dróg, 32 tys. budynków) oraz
+  Pułtusk, Przasnysz, Ciechanów, Różan, Ostrołęka, Mława i Serock, każde z terenem w promieniu 10 km.
+- **Granice gmin**: tablice przy drogach, komunikat o innym obszarze administracyjnym i nazwa gminy pod minimapą.
+  Straż Gminna zawraca na granicy swojej gminy, policja nie.
+- **Autobus PKS** z dworca na dworzec to jedyna droga do innych miast. Jedzie prawdziwym przebiegiem drogi przez uproszczony teren (E pomija).
+- **Życie miasta**: tydzień i zegar (minuta gry to sekunda), uczniowie, pacjenci, wierni, klienci, pasażerowie, szczyt poranny i popołudniowy.
+  Jarmarki, festyny, wiece fikcyjnych partii i mecze 11 na 11, w których można kopnąć piłkę. Fioletowa gwiazdka na mapie pokazuje, gdzie.
+- **Na gościnnych występach**: osiem wyjazdów, podczas których nasz bohater przynosi wstyd w cudzych miastach (tablica przy dworcu w Makowie).
+- **Latarnie** co ok. 35 m wzdłuż ulic w zabudowie, sodowe albo LED, naprawdę oświetlają jezdnię i ludzi.
+- **Skala**: 1 kafel = 4,32 m, człowiek ma 1,75 m,
   auta mają realne długości, a droga krajowa ok. 8,6 m jezdni. Kolizje budynków idą dokładnie po obrysach z OSM.
 - **Porywanie aut**: 13 typów pojazdów (od Mikrusa po traktor i autobus), ruch uliczny jeździ po grafie prawdziwych ulic.
 - **Dym** (5 poziomów): Straż Gminna, Policja, blokady, Prewencja, Wojsko Obrony Rynku. Zgubisz ich, znikając z oczu albo malując auto w warsztacie (W).
@@ -29,18 +38,15 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
   oraz Windykacja Totalna. Różnią się celem, wyglądem, bronią, wozem i sposobem walki. Szacun u jednych psuje stosunki z ich wrogami.
 - **16 broni**: m.in. Pierogomiot, granat z kiszonką, dmuchawa do liści, Porażka 230V, magnes złomiarza, Gołębnik, pachołek-bumerang,
   kosiarka-samobieżka, fotoradar przenośny, Pianobeton.
-- **25 zleceń** z tablic ogłoszeń przy siedzibach frakcji (trzy progi szacunu) i finał po spłacie długu.
+- **33 zlecenia**: 8 wyjazdów i 25 z tablic ogłoszeń przy siedzibach frakcji (trzy progi szacunu) i finał po spłacie długu.
 - Jarmark (J), Kasa długu (K), przystanki PKS do szybkiej podróży, doba, deszcz, radio, automatyczny zapis.
 
-## Mapa: skąd pochodzi i jak ją doprecyzować
+## Mapa: skąd pochodzi i jak ją odświeżyć
 
-- **Miasto (4,6 × 4,3 km)** pochodzi z dokładnych danych `makow.osm.json`: ulice, obrysy budynków, latarnie, drzewa, przejścia.
-- **Okolica do 10 km** (`okolica_odczyt.json`) jest odczytana z przeglądowej mapy OSM: drogi główne i lokalne, lasy, wody i wsie
-  leżą na swoich miejscach z dokładnością ok. 20–40 m. Część najmniejszych dróżek mogła się nie odczytać.
-  Domy we wsiach są rozstawione automatycznie wzdłuż prawdziwych dróg, poza ok. 870 budynkami, które były w danych.
-- **Pełna dokładność jednym kliknięciem**: GitHub → Actions → „Dokładna mapa okolicy (10 km)” → Run workflow.
-  Ręcznie: zapytanie z nagłówka `tools/build_region.py` uruchom na overpass-turbo.eu, wynik zapisz jako `okolica.osm.json`
-  w katalogu głównym i uruchom `python3 tools/build_region.py` (wymaga numpy, opencv-python, scipy, pillow).
+Wszystkie obszary buduje workflow GitHub → Actions → „Mapy świata gry (OpenStreetMap)” → Run workflow: pobiera wyciągi Geofabrik,
+wycina obszary (`osmium`), uruchamia `tools/build_world.py` i zapisuje wynik w `data/regions/` oraz `data/routes.json`.
+Ulice, obrysy budynków, wody, lasy, granice gmin, sklepy, szkoły, boiska i przystanki są dokładnie takie, jak w OSM. Tam, gdzie OSM nie podaje
+latarni albo liczby pięter, gra dobiera je sama.
 
 ## Grafika
 
@@ -58,7 +64,7 @@ godot --headless --path . -- --autoplay=120 --steps=6 --seed=1                # 
 ```
 
 Zrzut ekranu (wymaga okna lub xvfb): `godot --rendering-driver opengl3 --path . -- --shot=plik.png --demo=chase --night`.
-Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission. Miejsce: `--at=x,z` w kaflach.
+Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission, bus, busmap, event. Miejsce: `--at=x,z` w kaflach, `--region=mlawa`, `--hour=20`, `--day=5`.
 
 ## Gdzie co zmieniać
 
@@ -70,8 +76,10 @@ Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission. Miejsce: 
 | `scripts/vehicle.gd` | fizyka jazdy (`SPEC`), ruch uliczny, pościg |
 | `scripts/main.gd` | kontroler: dym, dług, zaludnianie, wejście, kamera, zapis |
 | `scripts/world.gd`, `roads.gd` | strumieniowanie mapy, kolizje, graf i siatki dróg |
+| `scripts/crowd.gd`, `events.gd` | zwykli ludzie i ich godziny (`LIFE`), rozkład wydarzeń (`WEEK`), mecz |
+| `scripts/bus_ride.gd` | animacja przejazdu autobusem |
 | `scripts/scale_cfg.gd` | skala: metry na kafel, wzrost ludzi, długości aut |
-| `tools/build_region.py`, `make_audio.py`, `make_textures.py` | budowa mapy, synteza dźwięku i tekstur |
+| `tools/build_world.py`, `make_audio.py`, `make_textures.py`, `make_logo.py` | budowa mapy, synteza dźwięku i tekstur, logo |
 | `shaders/`, `textures/` | nawierzchnie, dachy, woda, drzewa, cienie |
 
 ## Eksport
@@ -82,5 +90,5 @@ Presety: Android, Web, Windows 64- i 32-bit, Linux (`export_presets.cfg`). Godot
 ## Licencje
 
 Układ ulic, budynków i terenów: © autorzy OpenStreetMap, licencja ODbL (https://www.openstreetmap.org/copyright); atrybucja jest widoczna w grze.
-Frakcje, partie, firmy, marki i postacie są zmyślone. Dźwięk i muzyka są syntezowane w `tools/make_audio.py`, a tekstury w `tools/make_textures.py`.
+Frakcje, partie, kluby, firmy, marki i postacie są zmyślone. Dźwięk i muzyka są syntezowane w `tools/make_audio.py`, a tekstury w `tools/make_textures.py`.
 Czcionki Anton i Oswald: SIL Open Font License 1.1 (`fonts/OFL-*.txt`).

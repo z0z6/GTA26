@@ -770,7 +770,7 @@ def main():
             if os.path.exists(dst) and not os.path.exists(dst + ".bak"):
                 shutil.copy2(dst, dst + ".bak")
             shutil.copy2(os.path.join(args.out_dir, name), dst)
-        print("wgrano do data_src/ (stare pliki: *.bak). Uruchom teraz python3 tools/build_region.py")
+        print("wgrano do data_src/ (stare pliki: *.bak).")
 
 
 if __name__ == "__main__":

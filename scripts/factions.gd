@@ -60,7 +60,16 @@ const LIST := {
 		"trait": "Zawsze cię znajdą, dopóki jesteś coś winien.", "beh": "hunt", "hp": 60, "spd": 2.7, "guns": ["piesci"], "car": 2, "paint": "#25272b",
 		"foes": [], "boss": "Naczelnik Odsetka",
 		"say": ["To już trzecie wezwanie…", "Odsetki same się nie spłacą.", "Prosimy o wpłatę!", "Pan pozwoli z nami."]},
+	"lokalsi": {
+		"name": "Lokalsi", "short": "LOKALSI", "type": "mieszkańcy", "col": "#4a78b8", "hq": "", "turf": 0.0,
+		"goal": "Mieć święty spokój od gościa z Makowa.",
+		"trait": "Normalni ludzie, dopóki nie przekroczysz granicy wstydu.", "beh": "charge", "hp": 50, "spd": 2.6, "guns": ["piesci"], "car": 2, "paint": "#3a4a6a",
+		"foes": [], "boss": "Wujek Grażyny",
+		"say": ["To ten z Makowa!", "Wracaj do siebie!", "Oddawaj!", "Pamiętam cię, kolego!"]},
 }
+## Kto ma swoje delegatury w innych miastach.
+const AWAY := {"pultusk": ["bractwo", "kok"], "przasnysz": ["widlaki", "pss"], "ciechanow": ["zakon", "rrr"], "rozan": ["krasnale", "kok"],
+	"ostroleka": ["ferajna", "rrr"], "mlawa": ["widlaki", "zakon"], "serock": ["pss", "krasnale"]}
 const ORDER := ["ferajna", "widlaki", "bractwo", "zakon", "pss", "rrr", "kok", "krasnale"]
 
 # sluzby: poziomy dymu 1-5

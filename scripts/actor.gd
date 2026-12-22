@@ -56,7 +56,7 @@ func setup(g, faction: String, p: Vector2, opt := {}) -> void:
 		kind = "npc"
 	elif fac == "windyk":
 		kind = ["wind", "chw", "kon", "kom"][game.rng.randi() % 4]
-	var m: Dictionary = Models.person(kind, game.rng, boss)
+	var m: Dictionary = opt["m"] if opt.has("m") else Models.person(kind, game.rng, boss)
 	label = m["name"]
 	ch = CharacterScript.new()
 	add_child(ch)
@@ -270,7 +270,7 @@ func _ped(dt: float) -> Array:
 	if say_cd <= 0.0:
 		say_cd = rng.randf_range(12.0, 45.0)
 		if state != "flee":
-			speak(["Dzień dobry.", "Znowu korek na Mickiewicza.", "W Zalewie woda ciepła?", "Do sklepu idę.", "Podobno mają rondo budować.",
+			speak(game.ped_line() if rng.randf() < 0.5 else ["Dzień dobry.", "Znowu korek na Mickiewicza.", "W Zalewie woda ciepła?", "Do sklepu idę.", "Podobno mają rondo budować.",
 				"Pani, a słyszała pani?", "Gdzie ten autobus?", "Krasnal mi portfel zabrał!", "Kiedyś to było."][rng.randi() % 9])
 	match state:
 		"idle":

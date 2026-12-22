@@ -1,105 +1,142 @@
 extends RefCounted
-## Siec drog z OpenStreetMap jako graf (data/roads.json): ruch uliczny, wyznaczanie tras, nazwy ulic
-## i siatki jezdni rysowane z wektorow, w realnej szerokosci.
+## Siec drog z OpenStreetMap jako graf: ruch uliczny (z jednokierunkowymi), wyznaczanie tras, nazwy ulic
+## i siatki jezdni rysowane z wektorow, w realnej szerokosci. Tablice sa policzone wczesniej w tools/build_world.py.
 
-const CELL := 24
+const CELL := 32
 const PIECE := 12.0                 # dlugie proste sa dzielone na kawalki, zeby trafialy do wlasciwych chunkow
-# rodzaje: 0 krajowa, 1 wojewodzka, 2 powiatowa, 3 gminna, 4 osiedlowa, 5 strefa zamieszkania, 6 dojazd, 7 polna, 8 pieszy
-const SPEED := [8.5, 8.0, 7.0, 5.5, 4.0, 3.0, 2.5, 2.5, 1.0]
+# rodzaje: 0 krajowa, 1 wojewodzka, 2 powiatowa, 3 gminna, 4 osiedlowa, 5 strefa zamieszkania, 6 dojazd, 7 polna, 8 pieszy, 9 tory
+const SPEED := [8.5, 8.0, 7.0, 5.5, 4.0, 3.0, 2.5, 2.5, 1.0, 1.0]
 
 var nodes := PackedVector2Array()
-var ways: Array = []
-var adj := {}                       # wezel -> [[sasiad, droga], ...] (tylko przejezdne)
-var pieces := {}                    # Vector2i -> [[a, b, droga, wezelA, wezelB, dystans], ...]
-var discs := {}                     # Vector2i -> [[p, droga], ...]
+var wk := PackedByteArray()         # rodzaj drogi
+var pf := PackedFloat32Array()      # kawalki: ax, ay, bx, by, odleglosc od poczatku drogi
+var pi := PackedInt32Array()        # kawalki: droga, wezelA, wezelB
 var astar := AStar2D.new()
-var _deg := PackedInt32Array()
+var _ww := PackedByteArray()
+var _wf := PackedByteArray()        # 1 przejezdna i polaczona z siecia, 2 jednokierunkowa
+var _wn := PackedInt32Array()
+var _names: Array = []
+var _ps := PackedInt32Array()       # poczatek kawalkow chunka
+var _di := PackedInt32Array()       # krazki na wezlach: wezel, droga
+var _ds := PackedInt32Array()
+var _as := PackedInt32Array()       # sasiedzi wezla: zakres w _al
+var _al := PackedInt32Array()       # sasiad, droga, czy wolno jechac w te strone
+var _deg := PackedByteArray()
+var _cw := 0
+var _ch := 0
 
 
-func load_data() -> void:
-	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/roads.json"))
-	var raw: Array = d["nodes"]
-	nodes.resize(raw.size() / 2)
-	for i in nodes.size():
-		nodes[i] = Vector2(raw[i * 2], raw[i * 2 + 1])
-	ways = d["ways"]
-	_deg.resize(nodes.size())
-	astar.reserve_space(nodes.size())
-	for wi in ways.size():
-		var w: Dictionary = ways[wi]
-		var ii: Array = w["i"]
-		w["k"] = int(w["k"])
-		var drive: bool = int(w["d"]) == 1
-		w["drive"] = drive
-		var cum := 0.0
-		for j in ii.size():
-			var n := int(ii[j])
-			var p := nodes[n]
-			_push(discs, p, [p, wi])
-			if j + 1 >= ii.size():
-				break
-			var m := int(ii[j + 1])
-			var q := nodes[m]
-			var L := p.distance_to(q)
-			var cnt := maxi(1, int(ceil(L / PIECE)))
-			for c in cnt:
-				var a := p.lerp(q, float(c) / cnt)
-				var b := p.lerp(q, float(c + 1) / cnt)
-				_push(pieces, (a + b) * 0.5, [a, b, wi, n, m, cum + L * c / cnt])
-			cum += L
-			if drive:
-				_deg[n] += 1
-				_deg[m] += 1
-				if not adj.has(n):
-					adj[n] = []
-				if not adj.has(m):
-					adj[m] = []
-				adj[n].append([m, wi])
-				adj[m].append([n, wi])
-				for z in [n, m]:
-					if not astar.has_point(z):
-						astar.add_point(z, nodes[z])
-				astar.connect_points(n, m)
+func load_data(world) -> void:
+	_cw = world.w / CELL
+	_ch = world.h / CELL
+	var nd: PackedFloat32Array = world._sec("nd").to_float32_array()
+	var n := nd.size() / 2
+	nodes.resize(n)
+	for i in n:
+		nodes[i] = Vector2(nd[i * 2], nd[i * 2 + 1])
+	pf = world._sec("pf").to_float32_array()
+	pi = world._sec("pi").to_int32_array()
+	_ps = world._sec("ps").to_int32_array()
+	_di = world._sec("di").to_int32_array()
+	_ds = world._sec("ds").to_int32_array()
+	_as = world._sec("as").to_int32_array()
+	_al = world._sec("al").to_int32_array()
+	_deg = world._sec("dg")
+	wk = world._sec("wk")
+	_ww = world._sec("ww")
+	_wf = world._sec("wf")
+	_wn = world._sec("wn").to_int32_array()
+	_names = world.meta["names"]
+	astar.reserve_space(n)
+	for i in n:
+		if _deg[i] > 0:
+			astar.add_point(i, nodes[i])
+	for i in n:
+		for q in range(_as[i], _as[i + 1]):
+			var m := _al[q * 3]
+			if m > i:
+				astar.connect_points(i, m)
 
 
-func _push(d: Dictionary, p: Vector2, v: Array) -> void:
-	var key := Vector2i(floori(p.x / CELL), floori(p.y / CELL))
-	if not d.has(key):
-		d[key] = []
-	d[key].append(v)
+func way_count() -> int:
+	return wk.size()
+
+
+func drive(wi: int) -> bool:
+	return _wf[wi] & 1 == 1
+
+
+func chunk_a(key: Vector2i) -> int:
+	return _ps[key.y * _cw + key.x] if key.x >= 0 and key.y >= 0 and key.x < _cw and key.y < _ch else 0
+
+
+func chunk_b(key: Vector2i) -> int:
+	return _ps[key.y * _cw + key.x + 1] if key.x >= 0 and key.y >= 0 and key.x < _cw and key.y < _ch else 0
+
+
+func seg_a(i: int) -> Vector2:
+	return Vector2(pf[i * 5], pf[i * 5 + 1])
+
+
+func seg_b(i: int) -> Vector2:
+	return Vector2(pf[i * 5 + 2], pf[i * 5 + 3])
+
+
+## Sasiedzi wezla: [[wezel, droga, czy wolno w te strone], ...]
+func neighbours(n: int) -> Array:
+	var out := []
+	for q in range(_as[n], _as[n + 1]):
+		out.append([_al[q * 3], _al[q * 3 + 1], _al[q * 3 + 2]])
+	return out
 
 
 ## Najblizsza droga: {p, dir, way, a, b, d} albo {}.
 func nearest(p: Vector2, max_d := 40.0, drive_only := true) -> Dictionary:
-	var best := {}
+	var bi := -1
+	var bq := Vector2.ZERO
 	var bd := max_d
 	var c := Vector2i(floori(p.x / CELL), floori(p.y / CELL))
 	var r := clampi(int(ceil((max_d + PIECE * 0.5) / CELL)), 1, 14)
 	for ring in range(0, r + 1):
-		if not best.is_empty() and bd < (ring - 1) * CELL - PIECE * 0.5:
+		if bi >= 0 and bd < (ring - 1) * CELL - PIECE * 0.5:
 			break
 		for dj in range(-ring, ring + 1):
 			for di in range(-ring, ring + 1):
 				if maxi(absi(di), absi(dj)) != ring:
 					continue
-				for s in pieces.get(Vector2i(c.x + di, c.y + dj), []):
-					var w: Dictionary = ways[s[2]]
-					if drive_only and not w["drive"]:
+				# kawalek nalezy do chunka swojego srodka, moze wystawac o pol dlugosci
+				var a := Vector2((c.x + di) * CELL, (c.y + dj) * CELL)
+				if p.distance_to(p.clamp(a, a + Vector2(CELL, CELL))) > bd + PIECE * 0.5:
+					continue
+				var key := Vector2i(c.x + di, c.y + dj)
+				for i in range(chunk_a(key), chunk_b(key)):
+					if drive_only and not _wf[pi[i * 3]] & 1:
 						continue
-					var q := Geometry2D.get_closest_point_to_segment(p, s[0], s[1])
+					var q := Geometry2D.get_closest_point_to_segment(p, Vector2(pf[i * 5], pf[i * 5 + 1]), Vector2(pf[i * 5 + 2], pf[i * 5 + 3]))
 					var d := q.distance_to(p)
 					if d < bd:
 						bd = d
-						best = {"p": q, "dir": (s[1] - s[0]).normalized(), "way": s[2], "a": s[3], "b": s[4], "d": d}
-	return best
+						bi = i
+						bq = q
+	if bi < 0:
+		return {}
+	return {"p": bq, "dir": (seg_b(bi) - seg_a(bi)).normalized(), "way": pi[bi * 3], "a": pi[bi * 3 + 1], "b": pi[bi * 3 + 2], "d": bd}
 
 
 func width(wi: int) -> float:
-	return float(ways[wi]["w"])
+	return _ww[wi] * 0.01
+
+
+func kind(wi: int) -> int:
+	return wk[wi]
+
+
+func one_way(wi: int) -> bool:
+	return _wf[wi] & 2 == 2
 
 
 func way_name(wi: int) -> String:
-	return ways[wi]["n"]
+	return _names[_wn[wi]]
 
 
 ## Trasa po drogach z a do b (punkty). Pusta, gdy nie ma drogi w poblizu.
@@ -110,9 +147,8 @@ func route(a: Vector2, b: Vector2) -> PackedVector2Array:
 		return PackedVector2Array()
 	var ia: int = na["a"] if nodes[na["a"]].distance_to(b) < nodes[na["b"]].distance_to(b) else na["b"]
 	var ib: int = nb["a"] if nodes[nb["a"]].distance_to(a) < nodes[nb["b"]].distance_to(a) else nb["b"]
-	var r := astar.get_point_path(ia, ib)
 	var out := PackedVector2Array([na["p"]])
-	out.append_array(r)
+	out.append_array(astar.get_point_path(ia, ib))
 	out.append(nb["p"])
 	return out
 
@@ -126,7 +162,7 @@ func nearest_node(p: Vector2) -> int:
 
 ## Kolejny wezel dla ruchu ulicznego: raczej prosto i raczej wieksza droga.
 func next_node(from: int, cur: int, rng: RandomNumberGenerator) -> Array:
-	var opts: Array = adj.get(cur, [])
+	var opts := neighbours(cur)
 	if opts.is_empty():
 		return []
 	var din := (nodes[cur] - nodes[from]).normalized()
@@ -134,11 +170,11 @@ func next_node(from: int, cur: int, rng: RandomNumberGenerator) -> Array:
 	var ws := []
 	for o in opts:
 		var k := 0.0
-		if o[0] != from:
+		if o[0] != from and o[2] == 1:
 			var dd := (nodes[o[0]] - nodes[cur]).normalized()
-			var kind: int = ways[o[1]]["k"]
+			var kd := wk[o[1]]
 			k = 0.15 + pow(maxf(0.0, din.dot(dd) * 0.5 + 0.5), 2.0)
-			k *= [1.6, 1.4, 1.2, 0.8, 0.8, 0.5, 0.12, 0.05, 0.0][kind]
+			k *= [1.6, 1.4, 1.2, 0.8, 0.8, 0.5, 0.12, 0.05, 0.0, 0.0][kd]
 		ws.append(k)
 		tot += k
 	if tot <= 0.0001:
@@ -164,32 +200,49 @@ const K_DIRT := 1.0
 ## Buduje siatke drog chunka. town = funkcja Vector2 -> bool (czy rysowac chodniki).
 func build_mesh(mb, key: Vector2i, world) -> void:
 	var o := Vector2(key.x * CELL, key.y * CELL)
-	var ps: Array = pieces.get(key, [])
-	var ds: Array = discs.get(key, [])
-	for s in ps:
-		var w: Dictionary = ways[s[2]]
-		var k: int = w["k"]
-		var hw: float = w["w"] * 0.5
-		if k >= 7:
-			_ribbon(mb, s[0] - o, s[1] - o, hw, 0.006, K_DIRT, k, s[5])
+	for i in range(chunk_a(key), chunk_b(key)):
+		var wi := pi[i * 3]
+		var k := wk[wi]
+		var hw := width(wi) * 0.5
+		var a := seg_a(i)
+		var b := seg_b(i)
+		var cum := pf[i * 5 + 4]
+		if k == 9:
+			_rails(mb, a - o, b - o, cum)
 			continue
-		var u: int = world.under_at((s[0] + s[1]) * 0.5)
+		if k >= 7:
+			_ribbon(mb, a - o, b - o, hw, 0.006, K_DIRT, k, cum)
+			continue
+		var u: int = world.under_at((a + b) * 0.5)
 		var walk: bool = (u == 1 or u == 2 or u == 3) and k != 6
-		_ribbon(mb, s[0] - o, s[1] - o, hw + (0.42 if walk else 0.22), 0.010, K_WALK, 1.0 if walk else 0.0, s[5])
-		_ribbon(mb, s[0] - o, s[1] - o, hw, 0.0180 + (6 - k) * 0.0006, K_ASPHALT, k, s[5])
+		if k != 6 or u > 3:
+			_ribbon(mb, a - o, b - o, hw + (0.42 if walk else 0.22), 0.010, K_WALK, 1.0 if walk else 0.0, cum)
+		_ribbon(mb, a - o, b - o, hw, 0.0180 + (6 - k) * 0.0006, K_ASPHALT, k, cum)
 		if k <= 2:
-			_marks(mb, s, o, hw, k)
-	for q in ds:
-		var w: Dictionary = ways[q[1]]
-		var k: int = w["k"]
-		var hw: float = w["w"] * 0.5
-		if k >= 7:
-			_disc(mb, q[0] - o, hw, 0.006, K_DIRT, k)
+			_marks(mb, i, o, hw, k)
+	for q in (range(_ds[key.y * _cw + key.x], _ds[key.y * _cw + key.x + 1]) if key.x >= 0 and key.y >= 0 and key.x < _cw and key.y < _ch else []):
+		var p := nodes[_di[q * 2]]
+		var wi := _di[q * 2 + 1]
+		var k := wk[wi]
+		var hw := width(wi) * 0.5
+		if k == 9:
 			continue
-		var u: int = world.under_at(q[0])
+		if k >= 7:
+			_disc(mb, p - o, hw, 0.006, K_DIRT, k)
+			continue
+		var u: int = world.under_at(p)
 		var walk: bool = (u == 1 or u == 2 or u == 3) and k != 6
-		_disc(mb, q[0] - o, hw + (0.42 if walk else 0.22), 0.0088, K_WALK, 1.0 if walk else 0.0)
-		_disc(mb, q[0] - o, hw, 0.0172 + (6 - k) * 0.0001, K_ASPHALT, k)
+		if k != 6 or u > 3:
+			_disc(mb, p - o, hw + (0.42 if walk else 0.22), 0.0088, K_WALK, 1.0 if walk else 0.0)
+		_disc(mb, p - o, hw, 0.0172 + (6 - k) * 0.0001, K_ASPHALT, k)
+
+
+## Tory: podsypka i dwie szyny.
+func _rails(mb, a: Vector2, b: Vector2, cum: float) -> void:
+	_ribbon(mb, a, b, 0.42, 0.007, K_DIRT, 7.0, cum)
+	var n := (b - a).normalized().orthogonal() * 0.166
+	for sd in [-1.0, 1.0]:
+		_ribbon(mb, a + n * sd, b + n * sd, 0.016, 0.024, K_MARK, 0.0, 0.0)
 
 
 func _ribbon(mb, a: Vector2, b: Vector2, hw: float, y: float, kind: float, sub: float, cum: float) -> void:
@@ -213,28 +266,28 @@ func _disc(mb, c: Vector2, r: float, y: float, kind: float, sub: float) -> void:
 		mb.idx.append_array([base, base + 1 + i, base + 1 + (i + 1) % seg])
 
 
-func _marks(mb, s: Array, o: Vector2, hw: float, k: int) -> void:
-	var a: Vector2 = s[0]
-	var b: Vector2 = s[1]
+func _marks(mb, i: int, o: Vector2, hw: float, k: int) -> void:
+	var a := seg_a(i)
+	var b := seg_b(i)
 	var d := (b - a).normalized()
 	var l := a.distance_to(b)
 	# przerwa w oznakowaniu przy skrzyzowaniach
 	var t0 := 0.0
 	var t1 := l
-	if a.is_equal_approx(nodes[s[3]]) and _deg[s[3]] > 2:
+	if a.is_equal_approx(nodes[pi[i * 3 + 1]]) and _deg[pi[i * 3 + 1]] > 2:
 		t0 = 1.4
-	if b.is_equal_approx(nodes[s[4]]) and _deg[s[4]] > 2:
+	if b.is_equal_approx(nodes[pi[i * 3 + 2]]) and _deg[pi[i * 3 + 2]] > 2:
 		t1 = l - 1.4
 	if t1 - t0 < 0.2:
 		return
-	var cum: float = s[5]
+	var cum := pf[i * 5 + 4]
 	var y := 0.026
 	var t := t0
 	var step := 1.9
 	var dash := 0.95
 	var phase := fposmod(cum, step)
 	t = t0 - fposmod(phase + t0, step)
-	while t < t1:
+	while t < t1 and not one_way(pi[i * 3]):
 		var x0 := maxf(t, t0)
 		var x1 := minf(t + dash, t1)
 		if x1 > x0 + 0.02:

@@ -18,7 +18,11 @@ func _initialize() -> void:
 	_traffic()
 	_chase()
 	_arrest_and_garage()
+	_borders()
+	_debt()
+	_events()
 	_missions()
+	_guest()
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
 
@@ -42,6 +46,7 @@ func _clear() -> void:
 			g.vehicles.erase(v)
 			v.free()
 	g.combat.clear()
+	g.crowd.clear()
 
 
 func _tp(p: Vector2) -> void:
@@ -72,6 +77,7 @@ func _weapons() -> void:
 			continue
 		_clear()
 		g._dir_t = 1e9
+		g.crowd._t = 1e9                    # bez przechodniow na linii strzalu
 		var d: float = 0.45 if id == "piesci" else 1.7
 		var a = g.spawn_actor("ferajna", g.player.pos + Vector2(d, 0))
 		a.spd = 0.0
@@ -114,6 +120,7 @@ func _weapons() -> void:
 	_check(v.stall > 0.0 and g.cash > c0, "fotoradar zatrzymuje auto i placi")
 	g.heat = 0.0
 	g._dir_t = 0.0
+	g.crowd._t = 0.0
 
 
 func _traffic() -> void:
@@ -236,6 +243,117 @@ func _limits() -> void:
 			from = q
 
 
+## Granica gminy: Straz Gminna odpuszcza.
+func _borders() -> void:
+	_clear()
+	var a: Vector2 = g.world.place_pos("Rynek")
+	var rt: PackedVector2Array = g.world.roads.route(a, g.world.place_pos("Karniewo"))
+	var q := a
+	for p in rt:
+		if g.world.gmina_at(p) != g.world.gmina_at(a):
+			q = p
+			break
+	_check(q != a and g.world.gminas[g.world.gmina_at(q)][1] == "makowski", "granica gminy na drodze do Karniewa: " + g.world.gminas[g.world.gmina_at(q)][0])
+	_tp(a)
+	g._update(DT)
+	g.heat = 10.0
+	var s = g.spawn_actor("straz", a + Vector2(2, 0))
+	_tp(q)
+	g._update(DT)
+	_check(g.heat_level() == 0 and s.state == "flee", "Straz Gminna zawraca na granicy gminy")
+
+
+## Dlug: 1000 zl, rosnie powoli, bez konca gry.
+func _debt() -> void:
+	_check(g.DEBT_START == 1000.0, "dlug poczatkowy 1000 zl")
+	g.debt = 1000.0
+	g._wind_t = 1e9
+	_sim(60.0)
+	_check(g.debt > 1000.5 and g.debt < 1010.0, "po minucie dlug wynosi %.1f zl" % g.debt)
+	g.debt = 5.0e7
+	_sim(5.0)
+	_check(g.debt > 5.0e7 and g.state == "play", "ogromny dlug nie konczy gry")
+	g.debt = 0.0
+	g._wind_t = 100.0
+
+
+## Wydarzenia i ludzie w miejscach publicznych w kolejnych miastach.
+func _events() -> void:
+	for q in [["makow", 4, 9.0, "jarmark"], ["makow", 5, 14.0, "mecz"], ["makow", 6, 15.0, "festyn"], ["makow", 0, 16.0, "wiec"], ["ostroleka", 2, 14.0, ""], ["mlawa", 3, 18.0, ""]]:
+		if g.world.region != q[0]:
+			g.load_region(q[0])
+		g.day = q[1]
+		var kind: String = q[3]
+		if kind == "":
+			kind = g.EventsScript.plan(q[0], g.day)[0][0]
+		g.clock = float(q[2]) / 24.0
+		g.events.tick(0.0)
+		var e := {}
+		for x in g.events.today:
+			if x["kind"] == kind:
+				e = x
+		g.clock = (e["h0"] + 0.5) / 24.0
+		_clear()
+		_tp(g.world.find_start(Vector2i(e["pos"] + Vector2(3, 3))))
+		_sim(8.0)
+		var n := 0
+		for w in g.crowd.people:
+			if w.own == "ev:" + kind:
+				n += 1
+		_check(e["on"] and n >= 25, "%s, %s: %d uczestnikow" % [q[0], kind, n])
+		if kind == "mecz":
+			for i in int(150.0 / DT):
+				g.events._match(e, DT)
+			_check(e["score"][0] + e["score"][1] > 0 and absf(e["ball"].x) < 20.0, "  wynik meczu po 2,5 minuty: %d:%d" % e["score"])
+		var c0: int = g.actors.size()
+		g.crowd.alarm(e["pos"], 12.0)
+		_check(g.actors.size() > c0, "  halas ploszy ludzi")
+	g.load_region("makow")
+	for q in [["school", 1, 8.0], ["church", 6, 10.0], ["hospital", 2, 12.0], ["arcade", 2, 12.0], ["school", 1, 2.0]]:
+		g.day = q[1]
+		g.clock = q[2] / 24.0
+		_tp(g.crowd.door(g.world.poi_pos(q[0])))
+		g._teleport_cleanup()
+		var n := 0
+		for w in g.crowd.people:
+			if (w.own as String).begins_with(q[0]):
+				n += 1
+		_check(n >= 18 if q[2] > 5.0 else n == 0, "%s, godzina %d: %d osob" % [q[0], q[2], n])
+
+
+## Na goscinnych wystepach: cale wyjazdy autobusem tam i z powrotem.
+func _guest() -> void:
+	for m in g.missions.GUEST:
+		_clear()
+		g.heat = 0.0
+		g.state = "play"
+		g.drunk = 0.0
+		_heal()
+		if g.world.region != "makow":
+			g.load_region("makow")
+		var c0: float = g.cash
+		g.missions.start(m)
+		var t := 0.0
+		var rides := 0
+		while g.missions.active() and t < 500.0:
+			if g.missions.step_data()["t"] == "bus" and g.state == "play":
+				g.heat = 0.0
+				g.bus_to(g.missions.step_data()["to"])
+				rides += 1
+				var bt := 0.0
+				while g.state == "bus" and bt < 60.0:
+					g._bus_tick(DT)
+					bt += DT
+				_check(g.state == "play" and bt > 8.0 and bt < 40.0, "  autobus do %s: %.0f s" % [g.CITY[g.world.region][1], bt])
+			_bot()
+			g._update(DT)
+			t += DT
+			_heal()
+		_check(g.missions.done.has(m["id"]) and rides >= 2, "wystep „%s” przejsciowy (%.0f s, %d kursow, wstyd %d)" % [m["title"], t, rides, g.wstyd])
+		if g.missions.active():
+			g.missions.fail("test")
+
+
 func _missions() -> void:
 	_limits()
 	for m in g.missions.LIST:
@@ -268,7 +386,7 @@ func _bot() -> void:
 	if g.state != "play":
 		return
 	match s["t"]:
-		"goto", "race", "collect":
+		"goto", "race", "collect", "act":
 			if g.player_pos().distance_to(M.target) > 0.5:
 				if g.pcar != null:
 					g._leave_car()
