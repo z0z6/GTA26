@@ -72,7 +72,7 @@ func setup(g, btype: int, p: Vector2, a: float, md: String, faction := "") -> vo
 	car_name = m["name"]
 	mesh_i = MeshInstance3D.new()
 	mesh_i.mesh = m["mesh"]
-	mesh_i.material_override = world.obj_mat
+	mesh_i.material_override = world.car_mat
 	mesh_i.scale = Vector3.ONE * float(m["scale"])
 	add_child(mesh_i)
 	hp = SPEC[body][4]

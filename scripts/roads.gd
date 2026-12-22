@@ -176,7 +176,7 @@ func build_mesh(mb, key: Vector2i, world) -> void:
 		var u: int = world.under_at((s[0] + s[1]) * 0.5)
 		var walk: bool = (u == 1 or u == 2 or u == 3) and k != 6
 		_ribbon(mb, s[0] - o, s[1] - o, hw + (0.42 if walk else 0.22), 0.010, K_WALK, 1.0 if walk else 0.0, s[5])
-		_ribbon(mb, s[0] - o, s[1] - o, hw, 0.018 + (6 - k) * 0.0006, K_ASPHALT, k, s[5])
+		_ribbon(mb, s[0] - o, s[1] - o, hw, 0.0180 + (6 - k) * 0.0006, K_ASPHALT, k, s[5])
 		if k <= 2:
 			_marks(mb, s, o, hw, k)
 	for q in ds:
@@ -188,8 +188,8 @@ func build_mesh(mb, key: Vector2i, world) -> void:
 			continue
 		var u: int = world.under_at(q[0])
 		var walk: bool = (u == 1 or u == 2 or u == 3) and k != 6
-		_disc(mb, q[0] - o, hw + (0.42 if walk else 0.22), 0.010, K_WALK, 1.0 if walk else 0.0)
-		_disc(mb, q[0] - o, hw, 0.018 + (6 - k) * 0.0006, K_ASPHALT, k)
+		_disc(mb, q[0] - o, hw + (0.42 if walk else 0.22), 0.0088, K_WALK, 1.0 if walk else 0.0)
+		_disc(mb, q[0] - o, hw, 0.0172 + (6 - k) * 0.0001, K_ASPHALT, k)
 
 
 func _ribbon(mb, a: Vector2, b: Vector2, hw: float, y: float, kind: float, sub: float, cum: float) -> void:

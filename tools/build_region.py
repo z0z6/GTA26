@@ -469,6 +469,8 @@ def main():
     tu[(tu == 1) & ~dense & isr] = 5
     tu[(tund == 1) & ~near] = 4
     tu[(tund == 1) & near & ~dense] = 5
+    grave = cv2.dilate((tund == 11).astype(np.uint8), np.ones((13, 13))) > 0
+    tu[(tund == 1) & grave & ~dense] = 5             # alejki cmentarza: trawa, nie pole
     sub = und[OY:OY + th, OX:OX + tw]
     ok = tund != 13
     sub[ok] = tu[ok]

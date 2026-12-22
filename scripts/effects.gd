@@ -326,7 +326,7 @@ func _decal(p: Vector2, size: Vector2, yaw: float, fade: float, kind: float, dir
 	else:
 		bx = Vector3(cos(yaw), 0.0, sin(yaw)) * size.x
 		bz = Vector3(-sin(yaw), 0.0, cos(yaw)) * size.y
-	var y := 0.02 if kind < 0.5 else 0.018
+	var y := 0.057 if kind < 0.5 else 0.0565
 	_decal_mm.set_instance_transform(_decal_i, Transform3D(Basis(bx, Vector3.UP, bz), Vector3(p.x, y, p.y)))
 	_decal_mm.set_instance_color(_decal_i, Color(1, 1, 1, _rng.randf_range(0.85, 1.0)))
 	_decal_mm.set_instance_custom_data(_decal_i, Color(_t, fade, kind, 0.0))

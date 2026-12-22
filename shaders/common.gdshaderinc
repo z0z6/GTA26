@@ -44,7 +44,7 @@ vec3 light_rgb(vec2 p) {
 // Swiatlo otoczenia: dzien (1) -> cieply, przygaszony zmierzch -> ciemna granatowo-czarna noc.
 // To tutaj reguluje sie "nastroj" nocy.
 const vec3 AMB_DUSK = vec3(0.48, 0.41, 0.34);
-const vec3 AMB_NIGHT = vec3(0.095, 0.105, 0.165);
+const vec3 AMB_NIGHT = vec3(0.150, 0.168, 0.245);
 vec3 night_ambient(float k) {
 	vec3 a = mix(AMB_DUSK, AMB_NIGHT, smoothstep(0.5, 1.0, k));
 	return mix(vec3(1.0), a, smoothstep(0.0, 0.5, k));
@@ -89,4 +89,26 @@ vec3 wet_surface(vec3 col, vec2 p, float road, float wet_amt, float time) {
 	col += refl * wet * mix(0.30, 0.75, puddle) * glint * lamps_on(night) * vec3(1.0, 0.96, 0.88);
 	col += vec3(0.05, 0.06, 0.08) * wet * puddle * (1.0 - 0.6 * night);
 	return col;
+}
+
+// ---------------------------------------------------------------- tekstury powierzchni (textures/surfaces.webp)
+uniform sampler2DArray surf : filter_linear_mipmap_anisotropic, repeat_enable;
+const int L_ASPHALT = 0; const int L_SLABS = 1; const int L_KOSTKA = 2; const int L_CONCRETE = 3;
+const int L_GRASS = 4; const int L_FOREST = 5; const int L_PLOUGH = 6; const int L_CROP = 7;
+const int L_STUBBLE = 8; const int L_GRAVEL = 9; const int L_TILE = 10; const int L_FELT = 11;
+const int L_SHEET = 12; const int L_PLASTER = 13; const int L_GRAVES = 14; const int L_UTIL = 15;
+
+// uv w powtorzeniach tekstury; dx, dy = pochodne pozycji swiata (stale w calej galezi, wiec bez artefaktow na granicach)
+vec3 surf_at(int layer, vec2 uv, vec2 dx, vec2 dy) {
+	return textureGrad(surf, vec3(uv, float(layer)), dx, dy).rgb;
+}
+// Ta sama powierzchnia w dwoch ulozeniach mieszanych szumem: nie widac powtarzania.
+vec3 surf_free(int layer, vec2 p, float span, vec2 dx, vec2 dy) {
+	float k = 1.0 / span;
+	vec3 a = surf_at(layer, p * k, dx * k, dy * k);
+	mat2 r = mat2(vec2(0.53, 0.848), vec2(-0.848, 0.53));
+	float k2 = k * 0.83;
+	vec3 b = surf_at(layer, r * p * k2 + 0.37, r * dx * k2, r * dy * k2);
+	float m = smoothstep(0.38, 0.62, vnoise(p * 0.42 + 11.0) + (a.g - b.g) * 0.35);
+	return mix(a, b, m);
 }

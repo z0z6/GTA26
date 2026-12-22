@@ -17,100 +17,79 @@ int cls_at(ivec2 t) {
 }
 bool is_road(int c) { return c == 8 || c == 9 || c == 10; }
 
-vec3 paving(vec2 p, float tone) {
-	vec2 q = p * 1.5;
-	vec2 f = fract(q);
-	float line = step(f.x, 0.035) + step(f.y, 0.035);
-	float v = h21(floor(q));
-	float stain = fbm(p * 0.7 + 3.0);
-	vec3 base = vec3(0.80, 0.77, 0.69) * (0.94 + 0.08 * v) * tone * (0.92 + 0.12 * stain);
-	return base - vec3(0.05) * min(line, 1.0);
-}
-vec3 sidewalk(vec2 p) {
-	vec2 q = vec2(p.x * 2.2, p.y * 2.2);
-	vec2 f = fract(q);
-	float line = step(f.x, 0.05) + step(f.y, 0.05);
-	float v = h21(floor(q));
-	vec3 base = vec3(0.74, 0.72, 0.66) * (0.95 + 0.07 * v);
-	return base - vec3(0.06) * min(line, 1.0);
-}
-vec3 grass(vec2 p) {
-	float n = fbm(p * 1.1);
-	float n2 = vnoise(p * 16.0);
-	float dry = smoothstep(0.55, 0.8, fbm(p * 0.45 + 31.0));
-	vec3 a = vec3(0.38, 0.58, 0.26);
-	vec3 b = vec3(0.50, 0.68, 0.31);
-	vec3 g = mix(a, b, n);
-	g = mix(g, vec3(0.62, 0.64, 0.36), dry * 0.55);
-	return g * (0.93 + 0.14 * n2);
+// Pola: podluzne dzialki, kazda z wlasna uprawa i kierunkiem orki, rozdzielone miedzami.
+vec3 fields(vec2 p, vec2 dx, vec2 dy) {
+	vec2 w = p + (vec2(vnoise(p * 0.035), vnoise(p * 0.035 + 9.0)) - 0.5) * 9.0;
+	vec2 cell = floor(w / 118.0);
+	float ang = h21(cell + 5.0) * 3.14159;
+	vec2 u = vec2(cos(ang), sin(ang));
+	mat2 rot = mat2(vec2(u.x, -u.y), vec2(u.y, u.x));
+	vec2 q = rot * w;
+	float strip = 9.0 + 10.0 * h21(cell + 17.0);
+	float id = floor(q.y / strip);
+	float row = floor(q.x / 71.0 + h21(vec2(id, 3.0)));
+	float r = h21(vec2(id * 1.7 + cell.x * 7.0, row * 3.1 + cell.y * 5.0));
+	vec2 fp = rot * p; vec2 fx = rot * dx; vec2 fy = rot * dy;
+	const float K = 0.5;
+	vec3 c;
+	if (r < 0.30) c = surf_at(L_CROP, fp * K, fx * K, fy * K) * mix(vec3(0.94, 0.98, 0.9), vec3(1.12, 1.08, 1.0), fract(r * 37.0));
+	else if (r < 0.55) c = surf_at(L_STUBBLE, fp * K, fx * K, fy * K) * mix(vec3(0.86), vec3(1.05, 1.02, 0.96), fract(r * 53.0));
+	else if (r < 0.80) c = surf_at(L_PLOUGH, fp * K, fx * K, fy * K) * mix(vec3(0.95), vec3(1.3, 1.24, 1.16), fract(r * 71.0));
+	else c = surf_free(L_GRASS, p, 2.0, dx, dy) * vec3(1.05, 1.02, 0.84);
+	c *= 0.88 + 0.24 * fbm(p * 0.11);
+	// miedza: trawa miedzy dzialkami i na granicach kompleksow
+	float e = min(abs(fract(q.y / strip + 0.5) - 0.5) * strip, abs(fract(q.x / 71.0 + h21(vec2(id, 3.0)) + 0.5) - 0.5) * 71.0);
+	vec2 cf = abs(fract(w / 118.0 + 0.5) - 0.5) * 118.0;
+	e = min(e, min(cf.x, cf.y) - 0.35);
+	float balk = 1.0 - smoothstep(0.10, 0.34, e + (vnoise(p * 5.0) - 0.5) * 0.22);
+	return mix(c, surf_free(L_GRASS, p, 2.0, dx, dy) * vec3(0.92, 0.9, 0.72), balk);
 }
 
-vec3 class_color(int c, vec2 p) {
-	float grain = h21(floor(p * 26.0));
-	if (c == 8 || c == 10) {
-		float n = fbm(p * 1.6);
-		vec3 base = (c == 10) ? vec3(0.37, 0.37, 0.36) : vec3(0.30, 0.31, 0.33);
-		return base * (0.90 + 0.18 * n) + (grain - 0.5) * 0.04;
+vec3 water(vec2 p, vec2 dx, vec2 dy) {
+	vec2 a = surf_at(L_UTIL, p * 0.31 + vec2(TIME * 0.011, TIME * 0.007), dx * 0.31, dy * 0.31).rg;
+	vec2 b = surf_at(L_UTIL, p.yx * 0.83 - vec2(TIME * 0.017, TIME * 0.012), dx.yx * 0.83, dy.yx * 0.83).rg;
+	vec2 n = (a + b - 1.0) * 1.35;
+	float deep = fbm(p * 0.22 + 3.0);
+	vec3 c = mix(vec3(0.155, 0.215, 0.185), vec3(0.105, 0.165, 0.165), deep);
+	vec3 N = normalize(vec3(-n.x, 1.0, -n.y));
+	vec3 H = normalize(vec3(-0.5, 0.78, -0.4) + vec3(0.0, 1.0, 0.0));
+	c += vec3(0.36, 0.47, 0.56) * clamp(0.32 + dot(n, vec2(-0.7, -0.6)), 0.0, 1.0) * 0.55;       // niebo w falach
+	c += vec3(1.0, 0.96, 0.86) * pow(max(dot(N, H), 0.0), 90.0) * 0.16;                            // blysk slonca
+	return c;
+}
+
+vec3 class_color(int c, vec2 p, vec2 dx, vec2 dy) {
+	float macro = 0.90 + 0.20 * fbm(p * 0.17 + 7.0);
+	if (c == 1) {
+		const float KS = 0.54;
+		vec3 r = surf_at(L_SLABS, p * KS, dx * KS, dy * KS) * vec3(1.05, 1.03, 0.99);
+		return r * macro * (0.94 + 0.12 * vnoise(p * 1.3));
 	}
-	if (c == 9) {
-		float n = fbm(p * 1.4);
-		vec3 base = vec3(0.26, 0.27, 0.29);
-		return base * (0.92 + 0.16 * n) + (grain - 0.5) * 0.035;
-	}
-	if (c == 1) return paving(p, 1.0) + (grain - 0.5) * 0.02;
 	if (c == 2) {
-		float m = smoothstep(0.20, 0.32, fbm(p * 0.6 + 13.0));
-		vec3 earth = vec3(0.62, 0.60, 0.46) * (0.94 + 0.10 * fbm(p * 1.5)) + (grain - 0.5) * 0.03;
-		return mix(earth, grass(p) * 0.97, m * 0.96);
+		float m = smoothstep(0.40, 0.56, fbm(p * 0.45 + 13.0) + 0.05);
+		vec3 g = surf_free(L_GRASS, p, 2.0, dx, dy);
+		vec3 e = surf_free(L_GRAVEL, p, 1.0, dx, dy) * vec3(0.95, 0.93, 0.88);
+		return mix(e, g, m) * macro;
 	}
-	if (c == 3) {
-		vec2 q = p / 2.0;
-		vec2 f = fract(q);
-		float line = step(f.x, 0.02) + step(f.y, 0.02);
-		vec3 base = vec3(0.64, 0.62, 0.66) * (0.92 + 0.12 * fbm(p * 1.1));
-		return base - vec3(0.07) * min(line, 1.0) + (grain - 0.5) * 0.03;
+	if (c == 3) { const float K = 0.5; return surf_at(L_CONCRETE, p * K, dx * K, dy * K) * macro * 0.98; }
+	if (c == 4) return fields(p, dx, dy);
+	if (c == 5) {
+		vec3 g = surf_free(L_GRASS, p, 2.0, dx, dy);
+		float dry = smoothstep(0.52, 0.80, fbm(p * 0.24 + 31.0));
+		return mix(g, g * vec3(1.28, 1.10, 0.86), dry * 0.8) * macro;
 	}
-	if (c == 4) {
-		vec2 cell = floor(p / 9.0);
-		float ang = h21(cell) * 3.14159;
-		vec2 dir = vec2(cos(ang), sin(ang));
-		float s = 0.5 + 0.5 * sin(dot(p, dir) * 14.0);
-		vec3 a = vec3(0.74, 0.76, 0.52);
-		vec3 b = vec3(0.64, 0.69, 0.40);
-		vec3 tint = mix(vec3(0.95, 1.0, 0.85), vec3(1.05, 0.98, 0.85), h21(cell + 3.0));
-		return mix(a, b, s * 0.55 + 0.25 * fbm(p * 0.5)) * tint;
-	}
-	if (c == 5) return grass(p);
-	if (c == 6) {
-		float n = fbm(p * 1.1);
-		float blobs = smoothstep(0.35, 0.8, vnoise(p * 3.2));
-		vec3 a = vec3(0.17, 0.33, 0.15);
-		vec3 b = vec3(0.30, 0.49, 0.22);
-		return mix(a, b, blobs * 0.8 + n * 0.2);
-	}
-	if (c == 7) {
-		float t = TIME;
-		float wv = vnoise(p * 0.7 + vec2(t * 0.05, 0.0));
-		float r1 = sin((p.x * 0.8 + p.y * 0.55) * 6.0 + t * 1.1 + wv * 6.0);
-		float r2 = sin((p.x * -0.5 + p.y * 0.9) * 8.0 - t * 0.8 + wv * 5.0);
-		float hl = smoothstep(0.93, 1.0, r1) * 0.30 + smoothstep(0.95, 1.0, r2) * 0.22;
-		vec3 base = mix(vec3(0.24, 0.50, 0.66), vec3(0.20, 0.44, 0.60), fbm(p * 0.35));
-		return base + vec3(hl);
-	}
-	if (c == 11) {
-		vec3 g = grass(p) * 0.9;
-		vec2 q = p * 1.5;
-		vec2 f = fract(q);
-		float path = step(f.x, 0.14) + step(f.y, 0.14);
-		return mix(g, vec3(0.72, 0.68, 0.58), min(path, 1.0) * 0.8);
-	}
+	if (c == 6) return surf_free(L_FOREST, p, 2.0, dx, dy) * macro * mix(vec3(0.88, 0.94, 0.84), vec3(1.04, 1.02, 0.96), vnoise(p * 0.3));
+	if (c == 7) return water(p, dx, dy);
+	if (c == 11) { const float K = 0.3375; return surf_at(L_GRAVES, p * K, dx * K, dy * K) * macro; }
 	if (c == 13) return vec3(0.03);
-	return vec3(0.8, 0.78, 0.7);
+	return vec3(0.6, 0.58, 0.5);
 }
 
 void fragment() {
 	vec2 p = wpos.xz;
-	vec2 warp = (vec2(vnoise(p * 2.6), vnoise(p * 2.6 + 7.1)) - 0.5) * 0.08;
+	vec2 dx = dFdx(p);
+	vec2 dy = dFdy(p);
+	vec2 warp = (vec2(vnoise(p * 2.6), vnoise(p * 2.6 + 7.1)) - 0.5) * 0.22 + (vec2(vnoise(p * 11.0), vnoise(p * 11.0 + 3.1)) - 0.5) * 0.07;
 	vec2 pw = p + warp;
 	ivec2 t0 = ivec2(floor(pw));
 	float w[16];
@@ -132,34 +111,31 @@ void fragment() {
 		else if (w[i] > w2) { w2 = w[i]; c2 = i; }
 	}
 	float d = max(w1 - w2, 0.0);
-	vec3 col1 = class_color(c1, p);
-	vec3 col2 = (w2 > 0.0) ? class_color(c2, p) : col1;
-	float m = smoothstep(0.0, 0.16, d);
-	vec3 col = mix(col2, col1, 0.5 + 0.5 * m);
-
-	float roadw = w[8] + w[9] + w[10];
-	if (!is_road(c1) && c1 != 7 && c1 != 6 && c1 != 4) {
-		float sw = smoothstep(0.10, 0.45, roadw);
-		col = mix(col, sidewalk(p), sw * 0.92);
-	}
-	float edge = 1.0 - smoothstep(0.0, 0.11, d);
-	if (is_road(c1) != is_road(c2) && w2 > 0.0) {
-		col = mix(col, vec3(0.86, 0.84, 0.76), edge * 0.85);
-	} else if ((c1 == 7) != (c2 == 7) && w2 > 0.0) {
-		col = mix(col, vec3(0.86, 0.92, 0.88), edge * 0.55);
-	} else if (c1 != c2 && w2 > 0.0) {
-		col *= 1.0 - edge * 0.12;
+	vec3 col1 = class_color(c1, p, dx, dy);
+	vec3 col = col1;
+	if (w2 > 0.0 && d < 0.42) {
+		// przejscie: kepki trawy i kamyki zachodza na siebie, zamiast prostej linii
+		vec3 col2 = class_color(c2, p, dx, dy);
+		float bump = (dot(col1, vec3(0.6, 0.9, 0.3)) - dot(col2, vec3(0.6, 0.9, 0.3))) * 0.16;
+		col = mix(col2, col1, 0.5 + 0.5 * smoothstep(0.0, 0.10, d + bump));
+		if ((c1 == 7) != (c2 == 7)) {
+			float shore = 1.0 - smoothstep(0.0, 0.42, d);
+			vec3 mud = surf_free(L_GRAVEL, p, 1.0, dx, dy) * vec3(0.52, 0.50, 0.44);
+			col = mix(col, mud, shore * (c1 == 7 ? 0.55 : 0.85));
+		} else {
+			col *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.14, d));
+		}
 	}
 
-	// miekki cien budynkow (swiatlo z polnocnego zachodu)
+	// przyciemnienie przy scianach (wlasciwe cienie rysuje shadow_bld.gdshader)
 	vec2 sdir = normalize(vec2(0.6, 0.45));
 	float sh = 0.0;
 	for (int i = 1; i <= 3; i++) {
-		vec2 q = (p - sdir * float(i) * 0.5 - win_o) / G_WIN;
+		vec2 q = (p - sdir * float(i) * 0.22 - win_o) / G_WIN;
 		sh += texture(covtex, q).r;
 	}
 	sh /= 3.0;
-	col *= 1.0 - 0.34 * clamp(sh, 0.0, 1.0);
+	col *= 1.0 - 0.26 * clamp(sh, 0.0, 1.0);
 
 	ALBEDO = to_lin(apply_night(col, p));
 }

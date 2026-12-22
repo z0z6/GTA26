@@ -6,19 +6,21 @@ const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 const FLOOR_H := ScaleCfg.FLOOR_M / ScaleCfg.METRES_PER_TILE    # ok. 0,67 kafla (dawniej 0,55 = 2,4 m)
 
 const WALLS := [
-	["#e8dcc0", "#efe6cf", "#d8c9a8", "#e6d3c8", "#c9d3c6", "#dfe0d8"],   # 0 dom
+	["#d8cdb6", "#e2dccb", "#cbbd9f", "#d6c3b6", "#bcc4b8", "#d2d2ca"],   # 0 dom
 	["#b8a890", "#a7a199", "#c4b59a", "#b09a82", "#a9aaa0", "#bcae9c"],   # 1 szopa
 	["#d8d4c8", "#cfcbbd", "#c7ccc9", "#dcd3be", "#c9c2b4", "#d2d8d6"],   # 2 blok
 	["#c9c8c2", "#bfc3c4", "#d0cdc2", "#b9bdb8", "#c8c4b6", "#c0c5c8"],   # 3 wielka plyta
 	["#a9b0b8", "#9ea6ad", "#b8b4a8", "#8f98a0", "#b0b6b2", "#a4a8a0"],   # 4 hala
 	["#e2cfa0", "#d8b88a", "#e8d9b8", "#cdb596", "#dcc3a6", "#e6d2b0"],   # 5 kamienica
 ]
-const ROOF_PITCHED := ["#a8482e", "#8a3d2a", "#5a4a42", "#4a4d52", "#6d7a52"]
+const ROOF_PITCHED := ["#99523c", "#7d4636", "#5c4d45", "#54575b", "#6a5a4c"]
 const ROOF_FLAT := ["#7a7d80", "#5d6366", "#8e9091", "#a1695a", "#6e7e68", "#8a7f74", "#4f5458"]
 
 const K_WALL := 0.0
 const K_FLAT := 0.34
+const K_SOLAR := 0.45
 const K_PITCH := 0.67
+const K_SHEET := 0.75
 const K_GABLE := 1.0
 
 static var _wall_cols: Array = []
@@ -182,7 +184,7 @@ static func _add_pitched_roof(mb, ctr: Vector2, hw: float, hh: float, ang: float
 	var Hr := H + g
 	var Hs := H - 0.03
 	var sl := sqrt(hh * hh + g * g) + ov
-	var rcol := _col(roof_c, K_PITCH)
+	var rcol := _col(roof_c, K_SHEET if style == 1 or rng.randf() < 0.28 else K_PITCH)
 	var gcol := _col(wall_c, K_GABLE)
 	var rl := hw + ov if not hipped else maxf(hw - hh * 0.95, 0.04)
 	var P := func(along: float, perp: float, y: float) -> Vector3:
@@ -220,6 +222,16 @@ static func _add_pitched_roof(mb, ctr: Vector2, hw: float, hh: float, ang: float
 			if n.y < 0.0:
 				n = -n
 			mb.tri(e0, e1, r, rcol, n, Vector2(0.0, 0.0), Vector2(hh * 2.0 + ov * 2.0, 0.0), Vector2(hh + ov, sl), Vector2(0.0, sl))
+	# panele na polaci od poludnia
+	if style != 1 and not hipped and hw > 0.9 and hh > 0.75 and rng.randf() < 0.17:
+		var sd := 1.0 if pz.y > 0.0 else -1.0
+		var x0 := -hw * rng.randf_range(0.55, 0.8)
+		var x1 := hw * rng.randf_range(0.45, 0.8)
+		var pp := []
+		for q in [[x0, 0.80], [x1, 0.80], [x1, 0.22], [x0, 0.22]]:
+			pp.append(P.call(q[0], sd * hh * q[1], H + g * (1.0 - q[1]) + 0.03))
+		mb.quad(pp[0], pp[1], pp[2], pp[3], Color(0.1, 0.12, 0.2, K_SOLAR), Vector3(pz.x * sd * 0.5, 0.86, pz.y * sd * 0.5).normalized(),
+			Vector2(x0, 0.0), Vector2(x1, 0.0), Vector2(x1, sl * 0.58), Vector2(x0, sl * 0.58))
 	# komin
 	if style <= 1 or style == 5:
 		if rng.randf() < 0.6:
@@ -228,3 +240,41 @@ static func _add_pitched_roof(mb, ctr: Vector2, hw: float, hh: float, ang: float
 			mb.planar_uv = true
 			mb.box(Vector3(cp.x, Hr - 0.04, cp.y), Vector3(0.14, 0.34, 0.14), Color(0.45, 0.28, 0.22, K_FLAT))
 			mb.planar_uv = false
+
+
+## Cienie rzucane na ziemie (slonce z polnocnego zachodu). Kazdy wielokat lezy odrobine nizej od poprzedniego: patrz shadow_bld.gdshader.
+static func build_shadows(buildings: Array, ox: float, oz: float) -> ArrayMesh:
+	var mb := MeshBuilder.new()
+	var y := 0.052
+	for b in buildings:
+		var fl: Array = b["p"]
+		var pts := PackedVector2Array()
+		for i in range(0, fl.size(), 2):
+			pts.append(Vector2(fl[i] - ox, fl[i + 1] - oz))
+		var H := float(int(b["n"])) * FLOOR_H + (0.3 if int(b["r"]) != 0 else 0.05)
+		var off := Vector2(0.62, 0.50) * H
+		var polys := []
+		if b.has("q"):
+			var all := pts.duplicate()
+			for p in pts:
+				all.append(p + off)
+			polys.append(Geometry2D.convex_hull(all))
+		else:
+			var moved := PackedVector2Array()
+			for p in pts:
+				moved.append(p + off)
+			polys.append(moved)
+			for i in pts.size():
+				var j := (i + 1) % pts.size()
+				polys.append(PackedVector2Array([pts[i], pts[j], pts[j] + off, pts[i] + off]))
+		for poly in polys:
+			if poly.size() > 3 and poly[0].is_equal_approx(poly[poly.size() - 1]):
+				poly.remove_at(poly.size() - 1)
+			var tri := Geometry2D.triangulate_polygon(poly)
+			var base: int = mb.vertex_count()
+			for p in poly:
+				mb.add_vertex(Vector3(p.x, y, p.y), Vector3.UP, Color.WHITE)
+			for t in tri:
+				mb.idx.append(base + t)
+			y = maxf(y - 0.00012, 0.034)
+	return mb.to_mesh()

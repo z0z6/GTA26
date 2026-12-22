@@ -107,12 +107,14 @@ var _fps_acc := 0.0
 var _crate_mesh: ArrayMesh
 var _coin_mesh: ArrayMesh
 var _item_mesh: ArrayMesh
-var errors := 0
+var _slow_t := 0.0
 
 
 func _ready() -> void:
 	rng.randomize()
 	touch = DisplayServer.is_touchscreen_available()
+	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		get_viewport().scaling_3d_scale = 0.8
 	var at := Vector2.INF
 	var forced := ""
 	for a in OS.get_cmdline_user_args():
@@ -1503,6 +1505,8 @@ func _process(delta: float) -> void:
 			_update(dt)
 	hud.size = get_viewport().get_visible_rect().size
 	hud.queue_redraw()
+	if _shot == "" and _autoplay <= 0.0:
+		_quality(delta)
 	var limit := 40 if _demo == "" else 26
 	if _shot != "" and _autoplay <= 0.0 and _frames >= limit:
 		get_viewport().get_texture().get_image().save_png(_shot)
@@ -1517,6 +1521,18 @@ func _process(delta: float) -> void:
 		if not ok:
 			print("BLAD symulacji: gracz w scianie=%s" % stuck)
 		get_tree().quit(0 if ok else 1)
+
+
+## Plynnosc przed ostroscia: gdy przez kilka sekund brakuje klatek, obraz 3D liczy sie w nizszej rozdzielczosci (HUD zostaje ostry).
+func _quality(delta: float) -> void:
+	_slow_t = _slow_t + delta if delta > 1.0 / 36.0 else maxf(0.0, _slow_t - delta * 0.5)
+	if _slow_t > 2.5 and time > 3.0:
+		_slow_t = 0.0
+		var vp := get_viewport()
+		if vp.scaling_3d_scale > 0.5:
+			vp.scaling_3d_scale = maxf(0.5, vp.scaling_3d_scale - 0.15)
+		elif vp.msaa_3d != Viewport.MSAA_DISABLED:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
 
 
 func _night_target() -> float:
@@ -1720,7 +1736,7 @@ func _update_shadows() -> void:
 		if i >= 100:
 			break
 		var p: Vector2 = q[0]
-		_shadow_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[3]) * Basis.from_scale(Vector3(q[1], 1.0, q[2])), Vector3(p.x + 0.06, 0.032, p.y + 0.08)))
+		_shadow_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[3]) * Basis.from_scale(Vector3(q[1], 1.0, q[2])), Vector3(p.x + 0.07, 0.060, p.y + 0.06)))
 		i += 1
 	_shadow_mm.visible_instance_count = i
 

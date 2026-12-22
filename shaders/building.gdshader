@@ -42,9 +42,9 @@ void fragment() {
 		float v = v_uv.y;
 		float H = max(v_uv2.x, 0.1);
 		int style = int(v_uv2.y + 0.5);
-		float fh = 0.55;
-		float plaster = 0.93 + 0.13 * vnoise(vec2(u * 6.0, v * 6.0));
-		col = base * plaster;
+		float fh = 0.6713;
+		col = base * texture(surf, vec3(v_uv * 1.08, float(L_PLASTER))).rgb * 2.1;
+		col *= 0.93 + 0.10 * vnoise(vec2(u * 2.2, v * 0.6));       // zacieki
 		col *= 0.80 + 0.20 * smoothstep(0.0, 0.5, v);              // brud przy ziemi
 		col = mix(col, col * 1.12, smoothstep(H - 0.09, H - 0.05, v)); // gzyms
 
@@ -101,29 +101,31 @@ void fragment() {
 			float rib = 0.93 + 0.07 * sin(u * 40.0);
 			col *= rib;
 		}
-	} else if (kind < 0.5) {
-		// dach plaski: papa, laty, szwy i plamy
+	} else if (kind < 0.40) {
+		// dach plaski: papa w pasach, kaluze i osad
 		float big = fbm(v_uv * 0.33 + 4.0);
-		float patch = smoothstep(0.46, 0.62, fbm(v_uv * 0.9 + 5.0));
-		col = base * (0.80 + 0.34 * big);
-		col = mix(col, col * 0.80, patch * 0.65);
-		float seam = step(fract(v_uv.x / 1.25), 0.022) + step(fract(v_uv.y / 1.25), 0.022);
-		col -= vec3(0.065) * min(seam, 1.0);
-		col += (h21(floor(v_uv * 28.0)) - 0.5) * 0.05;
+		col = base * texture(surf, vec3(v_uv * 0.54, float(L_FELT))).rgb * 2.05 * (0.82 + 0.32 * big);
+		col = mix(col, col * vec3(0.90, 0.94, 0.80), smoothstep(0.55, 0.8, fbm(v_uv * 0.8 + 15.0)) * 0.6);
+	} else if (kind < 0.5) {
+		// panele fotowoltaiczne
+		vec2 q = v_uv * vec2(4.3, 2.55);
+		vec2 f = fract(q);
+		float fr = step(0.03, f.x) * step(f.x, 0.97) * step(0.02, f.y) * step(f.y, 0.98);
+		vec2 g = fract(q * vec2(6.0, 10.0));
+		float ln = step(0.05, g.x) * step(0.05, g.y);
+		col = mix(vec3(0.62, 0.64, 0.66), mix(vec3(0.16, 0.20, 0.28), vec3(0.055, 0.085, 0.16), ln), fr);
+		col += vec3(0.10, 0.13, 0.17) * smoothstep(0.35, 0.9, vnoise(v_w.xz * 0.5 + 2.0)) * fr;
 	} else if (kind < 0.85) {
-		// dach spadzisty: dachowki
-		float row = floor(v_uv.y / 0.085);
-		float fr = fract(v_uv.y / 0.085);
-		float off = mod(row, 2.0) * 0.5;
-		float cu2 = v_uv.x / 0.13 + off;
-		float fc = fract(cu2);
-		float tile = h21(vec2(floor(cu2), row));
-		col = base * (0.90 + 0.16 * tile);
-		col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.22, fr));
-		col *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 0.06, fc));
+		// dach spadzisty: dachowka albo blacha trapezowa, patyna sciekajaca po polaci
+		bool sheet = kind > 0.71;
+		vec2 tuv = sheet ? vec2(v_uv.x, -v_uv.y) * 1.08 : vec2(v_uv.x, -v_uv.y) * 0.844;
+		col = base * texture(surf, vec3(tuv, float(sheet ? L_SHEET : L_TILE))).rgb * 2.1;
 		float len = max(v_uv2.y, 0.2);
-		col = mix(col, base * 1.18, smoothstep(len - 0.06, len - 0.02, v_uv.y));
-		col *= 0.97 + 0.06 * fbm(v_uv * 4.0);
+		col *= 0.86 + 0.22 * fbm(vec2(v_uv.x * 2.6, v_uv.y * 0.7) + base.rg * 40.0);
+		col = mix(col, col * vec3(0.80, 0.86, 0.68), smoothstep(0.5, 0.8, fbm(v_uv * 1.1 + base.gb * 30.0)) * 0.55);
+		col = mix(col, base * 1.12, smoothstep(len - 0.055, len - 0.035, v_uv.y) * 0.8);       // gasior
+		col *= 1.0 - 0.45 * smoothstep(0.03, 0.0, abs(v_uv.y - len + 0.06));
+		col = mix(col, vec3(0.42, 0.43, 0.44), 1.0 - smoothstep(0.022, 0.028, v_uv.y));        // rynna
 	} else {
 		col = base * (0.94 + 0.1 * vnoise(v_uv * 5.0));
 	}

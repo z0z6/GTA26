@@ -13,6 +13,10 @@ const Models := preload("res://scripts/models.gd")
 const GROUND_SHADER: Shader = preload("res://shaders/ground.gdshader")
 const ROAD_SHADER: Shader = preload("res://shaders/road.gdshader")
 const OBJECT_SHADER: Shader = preload("res://shaders/object.gdshader")
+const TREE_SHADER: Shader = preload("res://shaders/tree.gdshader")
+const BSHADOW_SHADER: Shader = preload("res://shaders/shadow_bld.gdshader")
+const SURF := preload("res://textures/surfaces.webp")
+const CROWNS := preload("res://textures/crowns.webp")
 const BUILDING_SHADER: Shader = preload("res://shaders/building.gdshader")
 
 const CK := 24
@@ -36,11 +40,15 @@ var ground_mat: ShaderMaterial
 var road_mat: ShaderMaterial
 var building_mat: ShaderMaterial
 var obj_mat: ShaderMaterial
+var car_mat: ShaderMaterial
 var tree_mat: ShaderMaterial
+var tshadow_mat: ShaderMaterial
+var bshadow_mat: ShaderMaterial
 var lamp_pos := {}
 var night := 0.0
 
-var _tree_meshes: Array = []
+var _tree_mesh: ArrayMesh
+var _tshadow_mesh: ArrayMesh
 var _lamp_mesh: ArrayMesh
 var _lamps := {}
 var _trees := {}
@@ -84,12 +92,25 @@ func setup() -> void:
 	building_mat.shader = BUILDING_SHADER
 	obj_mat = ShaderMaterial.new()
 	obj_mat.shader = OBJECT_SHADER
+	car_mat = ShaderMaterial.new()
+	car_mat.shader = OBJECT_SHADER
+	car_mat.set_shader_parameter("gloss", 1.0)
 	tree_mat = ShaderMaterial.new()
-	tree_mat.shader = OBJECT_SHADER
-	tree_mat.set_shader_parameter("fade_r", 1.7)
-	var trng := RandomNumberGenerator.new()
-	trng.seed = 99
-	_tree_meshes = [Models.tree(0, trng), Models.tree(1, trng)]
+	tree_mat.shader = TREE_SHADER
+	tree_mat.set_shader_parameter("crowns", CROWNS)
+	tree_mat.render_priority = 1
+	tshadow_mat = ShaderMaterial.new()
+	tshadow_mat.shader = TREE_SHADER
+	tshadow_mat.set_shader_parameter("crowns", CROWNS)
+	tshadow_mat.set_shader_parameter("shadow", true)
+	tshadow_mat.render_priority = -1
+	bshadow_mat = ShaderMaterial.new()
+	bshadow_mat.shader = BSHADOW_SHADER
+	bshadow_mat.render_priority = -2
+	for m in [ground_mat, road_mat, building_mat]:
+		m.set_shader_parameter("surf", SURF)
+	_tree_mesh = Models.tree()
+	_tshadow_mesh = Models.tree_shadow()
 	_lamp_mesh = Models.lamp()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(120, 90)
@@ -367,6 +388,11 @@ func _build_chunk(key: Vector2i) -> void:
 		mi.material_override = building_mat
 		mi.custom_aabb = AABB(Vector3(-12, 0, -12), Vector3(CK + 24, 14, CK + 24))
 		root.add_child(mi)
+		var si := MeshInstance3D.new()
+		si.mesh = BuildingBuilder.build_shadows(_bld_index[key], ox, oz)
+		si.material_override = bshadow_mat
+		si.custom_aabb = AABB(Vector3(-12, 0, -12), Vector3(CK + 24, 1, CK + 24))
+		root.add_child(si)
 	var mb := MeshBuilder.new()
 	roads.build_mesh(mb, key, self)
 	for p in _cross.get(key, []):
@@ -389,7 +415,7 @@ func _build_props(key: Vector2i, root: Node3D) -> void:
 	for p in _trees.get(key, []):
 		if class_at(p) != 12:
 			var hv := _hash(int(p.x * 10.0), int(p.y * 10.0))
-			trees[0].append([p - Vector2(ox, oz), 0.7 + float(hv & 15) / 40.0, float(hv & 255) / 40.0, float((hv >> 7) & 31) / 31.0])
+			trees[0].append([p - Vector2(ox, oz), 1.15 + float(hv & 15) / 22.0, hv])
 	for j in CK:
 		for i in CK:
 			var gi := ox + i
@@ -404,7 +430,7 @@ func _build_props(key: Vector2i, root: Node3D) -> void:
 				var fx := float((hv >> 10) & 255) / 255.0
 				var fz := float((hv >> 18) & 255) / 255.0
 				var kind := 1 if (c == 6 and (hv >> 5) % 5 < 3) else 0
-				trees[kind].append([Vector2(i + fx, j + fz), 0.8 + float((hv >> 3) & 15) / 40.0, float(hv & 255) / 40.0, float((hv >> 7) & 31) / 31.0])
+				trees[kind].append([Vector2(i + fx, j + fz), (1.25 if c == 6 else 1.05) + float((hv >> 3) & 15) / 20.0, hv >> 2])
 	# aleje przydrozne (typowe dla Mazowsza) i latarnie wzdluz ulic, gdzie OSM ich nie podaje
 	for s in roads.pieces.get(key, []):
 		var way: Dictionary = roads.ways[s[2]]
@@ -430,23 +456,32 @@ func _build_props(key: Vector2i, root: Node3D) -> void:
 					elif u == 4 or u == 5:
 						var hv2 := _hash(idx, int(s[2]))
 						if hv2 % 100 < (55 if k <= 2 else 22):
-							trees[0].append([q + n * side * 0.8 - Vector2(ox, oz), 0.9 + float(hv2 & 15) / 30.0, float(hv2 & 255) / 40.0, float((hv2 >> 7) & 31) / 31.0])
+							trees[0].append([q + n * side * 0.9 - Vector2(ox, oz), 1.3 + float(hv2 & 15) / 24.0, hv2])
 			t += 6.0
-	for kind in 2:
-		var arr: Array = trees[kind]
-		if arr.is_empty():
-			continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = _tree_meshes[kind]
-		mm.instance_count = arr.size()
-		for k in arr.size():
-			var t: Array = arr[k]
-			var p: Vector2 = t[0]
-			mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, t[2]).scaled(Vector3.ONE * t[1]), Vector3(p.x, 0.0, p.y)))
-			var v: float = 0.86 + 0.26 * t[3]
-			mm.set_instance_color(k, Color(v, v * 1.02, v * 0.96, 1.0))
+	var cnt: int = trees[0].size() + trees[1].size()
+	if cnt > 0:
+		var mm := _tree_mm(_tree_mesh, cnt)
+		var ms := _tree_mm(_tshadow_mesh, cnt)
+		var k := 0
+		for kind in 2:
+			for t in trees[kind]:
+				var p: Vector2 = t[0]
+				var hv: int = t[2]
+				# korony maja swiatlo z polnocnego zachodu, wiec tylko lekki obrot i odbicie wzgledem osi swiatla
+				var b := Basis(Vector3.UP, (float(hv & 63) / 63.0 - 0.5) * 0.9)
+				if hv & 64:
+					b = b * Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(1, 0, 0))
+				b = b * Basis.from_scale(Vector3(t[1], t[1] * 1.15, t[1]))
+				var tr := Transform3D(b, Vector3(p.x, 0.0, p.y))
+				var v := 0.84 + float((hv >> 7) & 31) / 31.0 * 0.34
+				var idx: int = (hv >> 12) % 4 if kind == 0 else 4 + (hv >> 12) % 4
+				var col := Color(v * (0.96 + float((hv >> 4) & 7) * 0.02), v, v * 0.95, idx / 8.0)
+				mm.set_instance_transform(k, tr)
+				mm.set_instance_color(k, col)
+				ms.set_instance_transform(k, tr)
+				ms.set_instance_color(k, col)
+				k += 1
+		_mmi(root, ms, tshadow_mat)
 		_mmi(root, mm, tree_mat)
 	if lamps.size() > 0:
 		var lm := MultiMesh.new()
@@ -462,6 +497,15 @@ func _build_props(key: Vector2i, root: Node3D) -> void:
 			lm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, atan2(-towards.x, -towards.y)), Vector3(lp.x - ox, 0.0, lp.y - oz)))
 		_mmi(root, lm, obj_mat)
 	lamp_pos[key] = lamps
+
+
+func _tree_mm(mesh: Mesh, n: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = n
+	return mm
 
 
 func _mmi(root: Node3D, mm: MultiMesh, mat: Material) -> void:

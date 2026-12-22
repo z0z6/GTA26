@@ -42,6 +42,12 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
   Ręcznie: zapytanie z nagłówka `tools/build_region.py` uruchom na overpass-turbo.eu, wynik zapisz jako `okolica.osm.json`
   w katalogu głównym i uruchom `python3 tools/build_region.py` (wymaga numpy, opencv-python, scipy, pillow).
 
+## Grafika
+
+Tekstury mają realną skalę (płyty 50 × 50 cm, kostka 10 × 20 cm, dachówka 32 cm) i światło z północnego zachodu, zgodne z cieniami budynków i drzew.
+Drzewo, pod które wejdzie gracz, rozjaśnia się w całości. Gdy przez kilka sekund brakuje klatek, gra sama obniża rozdzielczość obrazu 3D
+(`_quality()` w `scripts/main.gd`), a interfejs zostaje ostry.
+
 ## Testy
 
 ```
@@ -65,15 +71,16 @@ Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission. Miejsce: 
 | `scripts/main.gd` | kontroler: dym, dług, zaludnianie, wejście, kamera, zapis |
 | `scripts/world.gd`, `roads.gd` | strumieniowanie mapy, kolizje, graf i siatki dróg |
 | `scripts/scale_cfg.gd` | skala: metry na kafel, wzrost ludzi, długości aut |
-| `tools/build_region.py`, `make_audio.py` | budowa mapy i synteza dźwięku |
+| `tools/build_region.py`, `make_audio.py`, `make_textures.py` | budowa mapy, synteza dźwięku i tekstur |
+| `shaders/`, `textures/` | nawierzchnie, dachy, woda, drzewa, cienie |
 
 ## Eksport
 
-Presety: Android, Web, Windows (`export_presets.cfg`). Workflow „Android build” robi APK, „Web build” publikuje na GitHub Pages
+Presety: Android, Web, Windows 64- i 32-bit, Linux (`export_presets.cfg`). Godot 4.4 wspiera Windows 7 w trybie „best effort”; nowsze wersje silnika już nie, więc nie podnoś wersji, jeśli Windows 7 ma działać. Workflow „Android build” robi APK, „Web build” publikuje na GitHub Pages
 (jednorazowo ustaw Settings → Pages → Source: GitHub Actions).
 
 ## Licencje
 
 Układ ulic, budynków i terenów: © autorzy OpenStreetMap, licencja ODbL (https://www.openstreetmap.org/copyright); atrybucja jest widoczna w grze.
-Frakcje, partie, firmy, marki i postacie są zmyślone. Dźwięk i muzyka są syntezowane w `tools/make_audio.py`.
+Frakcje, partie, firmy, marki i postacie są zmyślone. Dźwięk i muzyka są syntezowane w `tools/make_audio.py`, a tekstury w `tools/make_textures.py`.
 Czcionki Anton i Oswald: SIL Open Font License 1.1 (`fonts/OFL-*.txt`).

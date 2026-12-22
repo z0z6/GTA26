@@ -54,6 +54,7 @@ static func _tone(c: Color, f: float) -> Color:
 ## kind: player, wind, chw, kon, kom, npc. Zwraca {mesh, scale, name}.
 static func person(kind: String, rng: RandomNumberGenerator, boss := false) -> Dictionary:
 	var mb := MeshBuilder.new()
+	mb.soft = 0.36
 	var skin := _c(SKINS[rng.randi() % SKINS.size()])
 	var hair := _c(HAIRS[rng.randi() % HAIRS.size()])
 	var top := _c(TOPS[rng.randi() % TOPS.size()])
@@ -239,10 +240,11 @@ static func car(body_type: int, rng: RandomNumberGenerator, paint := Color(0, 0,
 		col = _c("#e9e7dc")
 	elif body_type == 12:
 		col = _c("#55603a")
-	var glass := _c("#26333f")
+	var glass := _c("#26333f", 0.88)       # alfa 0,88 = szyba (object.gdshader)
 	var dark := _c("#17181a")
 	var roofc := col if rng.randf() > 0.2 else _tone(col, 0.82)
 	var mb := MeshBuilder.new()
+	mb.soft = 0.17
 	var zf := -L * 0.5
 	var zb := L * 0.5
 	var hw := W * 0.5
@@ -319,6 +321,13 @@ static func car(body_type: int, rng: RandomNumberGenerator, paint := Color(0, 0,
 			mb.box(Vector3(0, 0.595, (cz0 + cz1) * 0.5), Vector3(W * 0.66, 0.025, cabin * 0.8), dark)
 		elif r < 0.36 and body_type == 2:
 			mb.box(Vector3(0, 0.60, (cz0 + cz1) * 0.5), Vector3(0.18, 0.05, 0.10), _c("#f2c200", 0.5))
+	if body_type < 7 or body_type == 10 or body_type == 11:            # lusterka, listwy, tablica, rysy maski i drzwi
+		var line := _tone(col, 0.62)
+		for sx in [-1.0, 1.0]:
+			mb.box(Vector3(sx * (hw + 0.035), 0.36, zf + maxf(hood, 0.26) + 0.10), Vector3(0.07, 0.045, 0.05), dark)
+			mb.quad(Vector3(sx * hw * 0.70, 0.3935, zf + 0.06), Vector3(sx * hw * 0.70 + 0.008, 0.3935, zf + 0.06), Vector3(sx * hw * 0.80 + 0.008, 0.3935, zf + hood), Vector3(sx * hw * 0.80, 0.3935, zf + hood), line, Vector3.UP)
+		mb.box(Vector3(0, 0.17, zb + 0.032), Vector3(0.16, 0.045, 0.006), _c("#eeeeea"))
+		mb.box(Vector3(0, 0.21, zf - 0.006), Vector3(W * 0.44, 0.06, 0.02), dark)
 	# swiatla i zderzaki
 	for sx in [-1.0, 1.0]:
 		mb.box(Vector3(sx * (hw - 0.11), 0.26, zf - 0.004), Vector3(0.10, 0.05, 0.02), _c("#fff2b0", 0.5))
@@ -333,17 +342,22 @@ static func car(body_type: int, rng: RandomNumberGenerator, paint := Color(0, 0,
 
 
 # ---------------------------------------------------------------- otoczenie
-static func tree(kind: int, rng: RandomNumberGenerator) -> ArrayMesh:
+## Drzewo widziane z gory: trzy poziome korony na roznych wysokosciach (paralaksa), rysowane shaders/tree.gdshader.
+static func tree() -> ArrayMesh:
 	var mb := MeshBuilder.new()
-	mb.box(Vector3(0, 0.30, 0), Vector3(0.12, 0.60, 0.12), _c("#5a4128"))
-	if kind == 0:
-		mb.sphere(Vector3(0, 0.95, 0), Vector3(0.50, 0.46, 0.50), _c("#4f8a3a"), 0.0, 8, 5)
-		mb.sphere(Vector3(0.18, 1.10, -0.08), Vector3(0.32, 0.30, 0.32), _c("#5f9a46"), 0.0, 7, 4)
-		mb.sphere(Vector3(-0.16, 0.85, 0.14), Vector3(0.30, 0.28, 0.30), _c("#448030"), 0.0, 7, 4)
-	else:
-		mb.frustum(0.30, 0.75, [-0.34, 0.34, -0.34, 0.34], [-0.20, 0.20, -0.20, 0.20], _c("#2f5f35"), _c("#2f5f35"))
-		mb.frustum(0.70, 1.15, [-0.26, 0.26, -0.26, 0.26], [-0.12, 0.12, -0.12, 0.12], _c("#376b3c"), _c("#376b3c"))
-		mb.frustum(1.10, 1.50, [-0.18, 0.18, -0.18, 0.18], [-0.03, 0.03, -0.03, 0.03], _c("#3f7a44"), _c("#3f7a44"))
+	for q in [[0.55, 1.0, 0.66, 0.0], [0.95, 0.74, 0.88, 0.55], [1.25, 0.42, 1.0, -0.8]]:
+		var pts := []
+		for o in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+			var v: Vector2 = (o * float(q[1])).rotated(q[3])
+			pts.append(Vector3(v.x, q[0], v.y))
+		var c := Color(q[2], q[2], q[2], 1.0)
+		mb.quad(pts[0], pts[1], pts[2], pts[3], c, Vector3.UP, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+	return mb.to_mesh()
+
+
+static func tree_shadow() -> ArrayMesh:
+	var mb := MeshBuilder.new()
+	mb.quad(Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(0.5, 0, 0.5), Vector3(-0.5, 0, 0.5), Color.WHITE, Vector3.UP, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
 	return mb.to_mesh()
 
 

@@ -7,6 +7,7 @@ var cols := PackedColorArray()
 var uvs := PackedVector2Array()
 var uvs2 := PackedVector2Array()
 var idx := PackedInt32Array()
+var soft := 0.0          # > 0: prostopadloscian ma zaokraglone narozniki i krawedzie (auta, ludzie); wartosc = ulamek szerokosci
 var planar_uv := false   # UV = (x, z) pozycji (dla dachow i dodatkow na dachach)
 
 
@@ -55,6 +56,11 @@ func _puv(p: Vector3, limb: float) -> Vector2:
 func box(center: Vector3, size: Vector3, c: Color, limb: float = 0.0, top_c: Color = Color(0, 0, 0, -1)) -> void:
 	var h := size * 0.5
 	var tc := c if top_c.a < 0.0 else top_c
+	if soft > 0.0 and minf(size.x, size.z) > 0.03 and size.y > 0.02:
+		var m := minf(size.x, size.z)
+		_soft(center.y - h.y, center.y + h.y, [center.x - h.x, center.x + h.x, center.z - h.z, center.z + h.z],
+			[center.x - h.x, center.x + h.x, center.z - h.z, center.z + h.z], c, tc, limb, minf(m * soft, 0.11), minf(minf(m * soft * 0.7, size.y * 0.4), 0.05))
+		return
 	var x0 := center.x - h.x
 	var x1 := center.x + h.x
 	var y0 := center.y - h.y
@@ -76,6 +82,10 @@ func _q(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, c: Color, n: Vector3
 ## Bryla o prostokatnej podstawie i mniejszym (lub przesunietym) wierzchu: boki w kolorze c, gora w top_c.
 ## b = [x0, x1, z0, z1] na wysokosci y0; t = [x0, x1, z0, z1] na wysokosci y1.
 func frustum(y0: float, y1: float, b: Array, t: Array, c: Color, top_c: Color, limb: float = 0.0) -> void:
+	if soft > 0.0 and minf(t[1] - t[0], t[3] - t[2]) > 0.05:
+		var m := minf(t[1] - t[0], t[3] - t[2])
+		_soft(y0, y1, b, t, c, top_c, limb, minf(m * soft, 0.10), minf((y1 - y0) * 0.18, 0.03))
+		return
 	var b00 := Vector3(b[0], y0, b[2])
 	var b10 := Vector3(b[1], y0, b[2])
 	var b11 := Vector3(b[1], y0, b[3])
@@ -101,6 +111,34 @@ func _fq(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, c: Color, limb: flo
 
 
 ## Kula/elipsoida o gladkich normalnych.
+## Bryla o zaokraglonym rzucie i sfazowanej gornej krawedzi. b, t = [x0, x1, z0, z1] dolu i gory.
+func _soft(y0: float, y1: float, b: Array, t: Array, c: Color, tc: Color, limb: float, r: float, bev: float) -> void:
+	const SEG := 4
+	var rings := []
+	for q in [[y0, 0.0, 0.0, 0.0], [y1 - bev, 1.0, 0.0, 0.25], [y1 - bev * 0.3, 1.0, bev * 0.35, 0.75], [y1, 1.0, bev, 2.2], [y1 + 0.001, 1.0, bev + r * 0.35, 40.0]]:
+		var k: float = q[1]
+		var ins: float = q[2]
+		var R := [lerpf(b[0], t[0], k) + ins, lerpf(b[1], t[1], k) - ins, lerpf(b[2], t[2], k) + ins, lerpf(b[3], t[3], k) - ins]
+		var rr := maxf(r - ins, 0.004)
+		var base := verts.size()
+		for cn in 4:
+			var cx: float = R[1] - rr if cn == 0 or cn == 3 else R[0] + rr
+			var cz: float = R[3] - rr if cn < 2 else R[2] + rr
+			for i in SEG + 1:
+				var a := (cn + float(i) / SEG) * PI * 0.5
+				var n := Vector3(cos(a), q[3], sin(a)).normalized()
+				add_vertex(Vector3(cx + cos(a) * rr, q[0], cz + sin(a) * rr), n, c if rings.size() < 2 else tc, _puv(Vector3(cx, q[0], cz), limb))
+		rings.append(base)
+	var m := (SEG + 1) * 4
+	for j in 4:
+		for i in m:
+			var i2 := (i + 1) % m
+			idx.append_array([rings[j] + i, rings[j] + i2, rings[j + 1] + i2, rings[j] + i, rings[j + 1] + i2, rings[j + 1] + i])
+	var ctr := add_vertex(Vector3((t[0] + t[1]) * 0.5, y1 + 0.001, (t[2] + t[3]) * 0.5), Vector3.UP, tc, _puv(Vector3.ZERO, limb))
+	for i in m:
+		idx.append_array([ctr, rings[4] + i, rings[4] + (i + 1) % m])
+
+
 func sphere(center: Vector3, radius: Vector3, c: Color, limb: float = 0.0, seg: int = 8, rings: int = 5) -> void:
 	var start := verts.size()
 	for r in range(rings + 1):
