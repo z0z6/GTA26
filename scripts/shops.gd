@@ -27,6 +27,8 @@ const CHAINS := {
 	"archelon": ["Archelon", "Powoli, ale tanio.", "#2f7a7a", "#f4f1e6", 6.0, 21.0, false, 0.95],
 	"sam": ["Sklep U Halinki", "Na zeszyt tylko dla swoich.", "#8a6a4a", "#f4f1e6", 6.0, 20.0, true, 1.1],
 }
+## Sklepiki bez sieci: szyld zalezy od miejsca.
+const LOCAL := ["Sklep U Halinki", "U Zbycha", "Pod Lipą", "Sklepik Mirella", "Spożywczy 24/6", "Pod Dwójką", "U Tereski", "Towary Różne"]
 ## Gdy mapa nie mowi, jaka to siec.
 const COMMON := ["stonka", "zaury", "ropucha", "zonkil", "lidzia", "kaszalot", "sam", "ropucha", "brutto", "fasolka"]
 ## id: [nazwa, cena, opis, dzialanie]
@@ -42,6 +44,10 @@ static func chain_of(q: Array, seed_: int) -> String:
 	if q.size() > 2 and q[2] is String and CHAINS.has(q[2]):
 		return q[2]
 	return COMMON[absi(seed_) % COMMON.size()]
+
+
+static func label(id: String, p: Vector2) -> String:
+	return LOCAL[absi(int(p.x) * 7 + int(p.y) * 3) % LOCAL.size()] if id == "sam" else CHAINS[id][0]
 
 
 static func is_open(id: String, h: float, wd: int) -> bool:

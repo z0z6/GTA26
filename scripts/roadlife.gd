@@ -48,6 +48,7 @@ func _place_cams() -> void:
 	var home: bool = _reg == "makow"
 	var want := 44 if home else 24
 	var n: int = world.roads.pi.size() / 3
+	var out := cams.filter(func(c): return not world.built_up(c["pos"])).size()
 	for i in 9000:                                           # i dostawione przez gre, w wiekszosci w zabudowie
 		if cams.size() >= want:
 			break
@@ -59,11 +60,15 @@ func _place_cams() -> void:
 		var town: bool = p.distance_to(world.center) < 420.0
 		if cams.size() < 7 and not town:
 			continue
-		if not world.built_up(p) and rng.randf() < 0.75:
+		var rural: bool = not world.built_up(p)
+		if rural and out >= want * 0.35:                       # wiekszosc stoi w terenie zabudowanym
 			continue
 		if world.roads.kind(wi) == 3 and rng.randf() < 0.6:
 			continue
+		var k0 := cams.size()
 		_add_cam(p, false)
+		if rural and cams.size() > k0:
+			out += 1
 
 
 func _add_cam(p: Vector2, real: bool) -> void:
@@ -406,7 +411,7 @@ func _worker(p: Vector2, look: Vector2) -> void:
 func _label(n: Node3D, t: String, p: Vector2, bg: Color, fg: Color) -> void:
 	var w := FONT.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x * 0.0042 + 0.2
 	var mb := MeshBuilder.new()
-	mb.box(Vector3(0, 0.62, 0), Vector3(w, 0.03, 0.40), Color(bg.r, bg.g, bg.b, 0.7))
+	mb.box(Vector3(0, 0.62, 0), Vector3(w, 0.03, 0.40), Color(bg.r, bg.g, bg.b, 0.94))
 	for sx in [-w * 0.4, w * 0.4]:
 		mb.cylinder_y(Vector3(sx, 0.3, 0), 0.02, 0.6, Color("#8a8d92"), 0.0, 5)
 	_mi(n, mb.to_mesh(), p, 0.0)

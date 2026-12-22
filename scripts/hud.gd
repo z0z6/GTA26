@@ -1410,7 +1410,7 @@ func _shop(sz: Vector2) -> void:
 		col = Color("#c0392b")
 	elif game.shop_kind.begins_with("disc:"):
 		var C: Array = game.Shops.CHAINS[game.shop_kind.substr(5)]
-		title = C[0].to_upper()
+		title = (game.shop_name if game.shop_name != "" else C[0]).to_upper()
 		sub = C[1]
 		col = Color(C[2])
 		fg = Color(C[3])

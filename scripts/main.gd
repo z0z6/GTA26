@@ -64,6 +64,7 @@ var boost := 0.0                        # po krysztalku: szybko, potem zjazd
 var crash := 0.0
 var recover := 0.0                      # rekonwalescencja po platnym leczeniu
 var dlg := {}                           # otwarte okno rozmowy: {title, text, opts: [[napis, akcja, aktywne]], col}
+var shop_name := ""
 var shop_kind := "kram"                 # kram, bron, disc:<siec>
 var _bribe_cd := 0.0
 var _cd_day := -1
@@ -367,7 +368,7 @@ func _place_discounts() -> void:
 				clash = true
 		if clash:
 			p = _free_near(p, 1.8)
-		_spot(p, "disc", id, Shops.CHAINS[id][0], Color(Shops.CHAINS[id][2]))
+		_spot(p, "disc", id, Shops.label(id, p), Color(Shops.CHAINS[id][2]))
 		n += 1
 		if n >= 160:
 			break
@@ -1726,10 +1727,11 @@ func _interact(s: Dictionary) -> void:
 		"disc":
 			var C: Array = Shops.CHAINS[s["fac"]]
 			if not Shops.is_open(s["fac"], clock * 24.0, day % 7):
-				hud.message("%s: zamknięte. %s" % [C[0], "Niedziela niehandlowa. Chleb trzeba było kupić wczoraj." if day % 7 == 6 else "Czynne %d:%02d do %d:%02d." % [int(C[4]), int(fposmod(C[4], 1.0) * 60), int(C[5]), int(fposmod(C[5], 1.0) * 60)]])
+				hud.message("%s: zamknięte. %s" % [s["label"], "Niedziela niehandlowa. Chleb trzeba było kupić wczoraj." if day % 7 == 6 else "Czynne %d:%02d do %d:%02d." % [int(C[4]), int(fposmod(C[4], 1.0) * 60), int(C[5]), int(fposmod(C[5], 1.0) * 60)]])
 				sfx.play("deny")
 				return
 			shop_kind = "disc:" + s["fac"]
+			shop_name = s["label"]
 			state = "shop"
 			sfx.play("slide")
 		"urzad":

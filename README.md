@@ -17,6 +17,8 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 | Zmiana broni | Q, Tab, kółko | BROŃ |
 | Mapa, radio, klakson | M, R, H | MAPA |
 | Porzuć zlecenie, pora dnia | K, N | |
+| Okazja postaci (przytrzymaj), bombonierka w kolejce, hulajnoga | G | OKAZJA |
+| Łapówka, gdy służby są tuż obok | B | KOPERTA |
 | Pauza, zapis, odczyt, konta | Esc | MENU |
 
 ## Co jest w grze
@@ -28,6 +30,15 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 - **Autobus PKS** z dworca na dworzec to jedyna droga do innych miast. Jedzie prawdziwym przebiegiem drogi przez uproszczony teren (E pomija).
 - **Życie miasta**: tydzień i zegar (minuta gry to sekunda), uczniowie, pacjenci, wierni, klienci, pasażerowie, szczyt poranny i popołudniowy.
   Jarmarki, festyny, wiece fikcyjnych partii i mecze 11 na 11, w których można kopnąć piłkę. Fioletowa gwiazdka na mapie pokazuje, gdzie.
+- **Dziesięć postaci** do wyboru przy zakładaniu konta: drobny dilerek, kolekcjoner zasiłków, handlarzyk gruzów, obszczymurek, poszukiwacz
+  kryształu, blachara, rencista, kukiryniarz, wariatuńcio i jumkarz. Każda ma portret, plusy, minusy i własne okazje oznaczone w mieście (G).
+- **Fotoradary** z OSM i dostawione przez grę, w większości w zabudowie. Zdjęcie przychodzi listem: mandat do długu i punkty karne. Od 24 punktów tracisz prawo jazdy.
+- **Kontrole drogowe** z alkomatem, częstsze w weekendowe noce: można dmuchnąć, dać kopertę albo uciec.
+- **Roboty drogowe i korki** w losowych miejscach: zamknięte ulice (ruch i nawigacja jadą objazdem), wahadła ze światłami, zatory w szczycie.
+- **Sprawy urzędowe**: sześć długich, ironicznych zleceń z numerkami i powrotami do okienka nr 1. Każdą da się dokończyć.
+- **Sklepy**: na start tylko pięści i kamienie, resztę sprzedaje sklep z bronią (B). Dyskonty stoją w miejscach prawdziwych sklepów, pod zmyślonymi
+  nazwami (Ropucha, Stonka, Zaury, Żonkil…), z godzinami otwarcia, niedzielą niehandlową i promocją dnia.
+- **Przychodnia** leczy za spore pieniądze, a po leczeniu przez półtorej minuty chodzi się wolniej.
 - **Na gościnnych występach**: osiem wyjazdów, podczas których nasz bohater przynosi wstyd w cudzych miastach (tablica przy dworcu w Makowie).
 - **Latarnie** co ok. 35 m wzdłuż ulic w zabudowie, sodowe albo LED, naprawdę oświetlają jezdnię i ludzi.
 - **Skala**: 1 kafel = 4,32 m, człowiek ma 1,75 m,
@@ -37,12 +48,12 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 - **Frakcje**: Ferajna z Rampy i Widłaki (gangi), Bractwo Wiecznej Zapiekanki i Zakon Wysokiego Napięcia (sekty),
   Partia Świętego Spokoju i Ruch Radykalnego Ronda (fikcyjne partie), Komitet Obrony Kałuży i Krasnale Wyzwolone (ugrupowania)
   oraz Windykacja Totalna. Różnią się celem, wyglądem, bronią, wozem i sposobem walki. Szacun u jednych psuje stosunki z ich wrogami.
-- **16 broni**: m.in. Pierogomiot, granat z kiszonką, dmuchawa do liści, Porażka 230V, magnes złomiarza, Gołębnik, pachołek-bumerang,
+- **17 broni**: m.in. Pierogomiot, granat z kiszonką, dmuchawa do liści, Porażka 230V, magnes złomiarza, Gołębnik, pachołek-bumerang,
   kosiarka-samobieżka, fotoradar przenośny, Pianobeton.
-- **33 zlecenia**: 8 wyjazdów i 25 z tablic ogłoszeń przy siedzibach frakcji (trzy progi szacunu) i finał po spłacie długu.
+- **39 zleceń**: 6 spraw urzędowych, 8 wyjazdów i 25 z tablic ogłoszeń przy siedzibach frakcji (trzy progi szacunu) i finał po spłacie długu.
 - **Konta graczy**: do ośmiu kont na jednym urządzeniu, każde z osobnym postępem, autozapisem (co 30 s i przy wyjściu) i trzema
   miejscami na zapisy ręczne. Konta są lokalne, bez hasła i bez internetu; zapis z wersji sprzed kont staje się kontem „Gracz 1”.
-- Jarmark (J), Kasa długu (K), przystanki PKS do szybkiej podróży, doba, deszcz, radio, automatyczny zapis.
+- Jarmark (J), Kasa długu (K), przystanki PKS do szybkiej podróży, doba, deszcz, siedem stacji radiowych, muzyka zależna od sytuacji, odgłosy otoczenia, automatyczny zapis.
 
 ## Mapa: skąd pochodzi i jak ją odświeżyć
 
@@ -81,9 +92,13 @@ Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission, bus, busm
 | `scripts/world.gd`, `roads.gd` | strumieniowanie mapy, kolizje, graf i siatki dróg |
 | `scripts/crowd.gd`, `events.gd` | zwykli ludzie i ich godziny (`LIFE`), rozkład wydarzeń (`WEEK`), mecz |
 | `scripts/accounts.gd` | konta graczy i pliki zapisu (`user://konta/`) |
+| `scripts/heroes.gd` | postacie: cechy (`mod`), okazje i ich skutki |
+| `scripts/roadlife.gd` | fotoradary, kontrole, roboty drogowe, wahadła, korki |
+| `scripts/shops.gd` | sieci sklepów, asortyment, godziny otwarcia |
+| `scripts/sfx.gd` | miksowanie dźwięku, stacje radiowe, muzyka sytuacyjna |
 | `scripts/bus_ride.gd` | animacja przejazdu autobusem |
 | `scripts/scale_cfg.gd` | skala: metry na kafel, wzrost ludzi, długości aut |
-| `tools/build_world.py`, `make_audio.py`, `make_textures.py`, `make_logo.py` | budowa mapy, synteza dźwięku i tekstur, logo |
+| `tools/build_world.py`, `make_audio.py`, `make_music.py`, `make_heroes.py`, `make_textures.py`, `make_logo.py` | budowa mapy, synteza dźwięku i tekstur, logo |
 | `shaders/`, `textures/` | nawierzchnie, dachy, woda, drzewa, cienie |
 
 ## Eksport
@@ -94,5 +109,5 @@ Presety: Android, Web, Windows 64- i 32-bit, Linux (`export_presets.cfg`). Godot
 ## Licencje
 
 Układ ulic, budynków i terenów: © autorzy OpenStreetMap, licencja ODbL (https://www.openstreetmap.org/copyright); atrybucja jest widoczna w grze.
-Frakcje, partie, kluby, firmy, marki i postacie są zmyślone. Dźwięk i muzyka są syntezowane w `tools/make_audio.py`, a tekstury w `tools/make_textures.py`.
+Frakcje, partie, kluby, firmy, marki i postacie są zmyślone. Dźwięk i muzyka są oryginalne, syntezowane w `tools/make_audio.py` i `tools/make_music.py`, portrety postaci rysuje `tools/make_heroes.py`, a tekstury w `tools/make_textures.py`.
 Czcionki Anton i Oswald: SIL Open Font License 1.1 (`fonts/OFL-*.txt`).

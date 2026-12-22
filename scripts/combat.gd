@@ -319,7 +319,7 @@ func _lob(by, wid: String, mesh: Mesh, from: Vector2, to: Vector2, dmg: float, s
 	var spd := 7.5
 	var t := d / spd
 	var g := 15.0
-	shots.append({"w": wid, "by": by, "pos": from, "h": 0.3, "vel": (to - from).normalized() * spd, "vy": (0.5 * g * t * t - 0.3) / t, "g": g, "life": 5.0, "dmg": dmg, "node": _node(mesh, sc), "hits": []})
+	shots.append({"w": wid, "by": by, "pos": from, "h": 0.3, "vel": (to - from).normalized() * spd, "vy": (0.5 * g * t * t - 0.12) / t, "g": g, "life": 5.0, "dmg": dmg, "node": _node(mesh, sc), "hits": []})
 
 
 ## Promien: {pos, kind: wall/car/body/"", obj}
