@@ -53,7 +53,7 @@ jobs:
       - name: Testy
         run: |
           $GODOT --headless --path . --script res://tests/smoke.gd
-          $GODOT --headless --path . -- --autoplay=40 --steps=10
+          $GODOT --headless --path . -- --autoplay=120 --steps=6 --seed=1
 
       - name: Eksport Web
         run: |

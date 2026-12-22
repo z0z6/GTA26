@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-osm_to_grid.py: buduje data/makow_grid.png i data/buildings.json z eksportu OpenStreetMap
+osm_to_grid.py: buduje data_src/makow_grid.png i data_src/buildings.json z eksportu OpenStreetMap
 (zamiast klasyfikowania kolorow ze zrzutow ekranu, jak robily to stare skrypty w tools/).
 
 Wejscie (jedno z):
@@ -22,7 +22,7 @@ Dane dla Makowa Mazowieckiego (przyklad zapytania Overpass Turbo, obejmuje ok. 5
 Uzycie:
   python3 tools/osm_to_grid.py dane.osm --out-dir out_osm            # sam dopasuje do obecnej siatki
   python3 tools/osm_to_grid.py dane.osm --anchor 52.8633,21.0999,534,442   # recznie: punkt (lat,lon) -> kafel (x,y)
-  python3 tools/osm_to_grid.py dane.osm --install                    # od razu wgraj do data/ (z kopia .bak)
+  python3 tools/osm_to_grid.py dane.osm --install                    # od razu wgraj do data_src/ (z kopia .bak)
 
 Skala i uklad zostaja takie jak w grze: 1 kafel ~ 4,33 m, polnoc u gory, siatka 1074 x 1001,
 klasy kafli jak w scripts/world.gd (1 grunt, 2 osiedle, 3 przemysl, 4 pole, 5 trawa, 6 las, 7 woda,
@@ -726,7 +726,7 @@ def main():
     ap = argparse.ArgumentParser(description="OSM -> makow_grid.png + buildings.json")
     ap.add_argument("input")
     ap.add_argument("--out-dir", default="out_osm")
-    ap.add_argument("--old-grid", default=None, help="obecna siatka do dopasowania (domyslnie data/makow_grid.png)")
+    ap.add_argument("--old-grid", default=None, help="obecna siatka do dopasowania (domyslnie data_src/makow_grid.png)")
     ap.add_argument("--anchor", default=None, help="lat,lon,x,y: punkt na kafel (pomija dopasowanie)")
     ap.add_argument("--bbox", default=None, help="minlat,minlon,maxlat,maxlon: obszar danych (domyslnie z pliku albo z zakresu budynkow i drog)")
     ap.add_argument("--mpt", type=float, default=DEFAULT_MPT, help="metrow na kafel")
@@ -736,7 +736,7 @@ def main():
     ap.add_argument("--no-keep-extent", action="store_true", help="nie zachowuj obszaru 'poza mapa' ze starej siatki")
     ap.add_argument("--all-service", action="store_true", help="rysuj tez dojazdy i uliczki parkingowe")
     ap.add_argument("--no-paths", action="store_true", help="nie rysuj alejek parkowych i sciezek lesnych")
-    ap.add_argument("--install", action="store_true", help="wgraj wyniki do data/ (z kopia .bak)")
+    ap.add_argument("--install", action="store_true", help="wgraj wyniki do data_src/ (z kopia .bak)")
     args = ap.parse_args()
     args.size = tuple(int(v) for v in args.size.lower().split("x"))
     args.keep_extent = not args.no_keep_extent
@@ -746,7 +746,7 @@ def main():
         a = args.anchor.split(",")
         args.anchor = (float(a[0]), float(a[1]), float(a[2]), float(a[3]))
     repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-    old_path = args.old_grid or os.path.join(repo, "data", "makow_grid.png")
+    old_path = args.old_grid or os.path.join(repo, "data_src", "makow_grid.png")
     old_grid = load_old_grid(old_path)
     if old_grid is not None:
         args.size = (old_grid["cls"].shape[1], old_grid["cls"].shape[0])
@@ -766,11 +766,11 @@ def main():
     print(f"\nzapisano w {args.out_dir}/: makow_grid.png, buildings.json, podglady")
     if args.install:
         for name in ("makow_grid.png", "buildings.json"):
-            dst = os.path.join(repo, "data", name)
+            dst = os.path.join(repo, "data_src", name)
             if os.path.exists(dst) and not os.path.exists(dst + ".bak"):
                 shutil.copy2(dst, dst + ".bak")
             shutil.copy2(os.path.join(args.out_dir, name), dst)
-        print("wgrano do data/ (stare pliki: *.bak). Uruchom `godot --import`, zeby odswiezyc zasoby.")
+        print("wgrano do data_src/ (stare pliki: *.bak). Uruchom teraz python3 tools/build_region.py")
 
 
 if __name__ == "__main__":

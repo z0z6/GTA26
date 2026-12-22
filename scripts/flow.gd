@@ -42,7 +42,8 @@ func start(center: Vector2) -> void:
 func step(budget: int, center: Vector2) -> void:
 	if not _running:
 		start(center)
-	var solid: PackedByteArray = world.solid
+	var pk: PackedByteArray = world.pk
+	var lut: Array = world.SOLID
 	var ww: int = world.w
 	var hh: int = world.h
 	var n := 0
@@ -55,19 +56,19 @@ func step(budget: int, center: Vector2) -> void:
 		var d: int = _next[c] + 1
 		var gi := _nox + a
 		var gj := _noy + b
-		if a > 0 and _next[c - 1] < 0 and gi - 1 >= 0 and solid[gj * ww + gi - 1] == 0:
+		if a > 0 and _next[c - 1] < 0 and gi - 1 >= 0 and lut[pk[gj * ww + gi - 1] >> 4] == 0:
 			_next[c - 1] = d
 			_queue[_tail] = c - 1
 			_tail += 1
-		if a < FW - 1 and _next[c + 1] < 0 and gi + 1 < ww and solid[gj * ww + gi + 1] == 0:
+		if a < FW - 1 and _next[c + 1] < 0 and gi + 1 < ww and lut[pk[gj * ww + gi + 1] >> 4] == 0:
 			_next[c + 1] = d
 			_queue[_tail] = c + 1
 			_tail += 1
-		if b > 0 and _next[c - FW] < 0 and gj - 1 >= 0 and solid[(gj - 1) * ww + gi] == 0:
+		if b > 0 and _next[c - FW] < 0 and gj - 1 >= 0 and lut[pk[(gj - 1) * ww + gi] >> 4] == 0:
 			_next[c - FW] = d
 			_queue[_tail] = c - FW
 			_tail += 1
-		if b < FW - 1 and _next[c + FW] < 0 and gj + 1 < hh and solid[(gj + 1) * ww + gi] == 0:
+		if b < FW - 1 and _next[c + FW] < 0 and gj + 1 < hh and lut[pk[(gj + 1) * ww + gi] >> 4] == 0:
 			_next[c + FW] = d
 			_queue[_tail] = c + FW
 			_tail += 1

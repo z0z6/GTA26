@@ -382,3 +382,58 @@ func car_impact(c, v: float) -> void:
 	for i in 3:
 		smoke_puff(c.pos - c.dir * c.length * 0.28 + perp * _rng.randf_range(-0.3, 0.3), 0.5, 1.5, 1.1)
 	_skid.erase(c)
+
+
+# ------------------------------------------------------------------ efekty broni
+## Jezyk ognia lecacy z predkoscia v.
+func flame(p: Vector2, v: Vector2) -> void:
+	_glow_p(Vector3(p.x, 0.24, p.y), Vector3(v.x, 0.2, v.y), _rng.randf_range(0.3, 0.5), 0.14, 0.85,
+		Color(1.0, 0.85, 0.4, 0.85), Color(0.9, 0.2, 0.05, 0.0), 1.2)
+
+
+func fire_puff(p: Vector2, s: float) -> void:
+	var d := _rdir() * s * 0.4
+	_glow_p(Vector3(p.x + d.x, 0.3, p.y + d.y), Vector3(0, 1.2, 0), 0.4, s, s * 0.4, Color(1.0, 0.75, 0.3, 0.8), Color(0.9, 0.2, 0.05, 0.0))
+	if _rng.randf() < 0.35:
+		smoke_puff(p, s * 0.5, s * 1.8, 1.2, Color(0.15, 0.14, 0.13, 0.5), 0.5)
+
+
+## Luk elektryczny miedzy punktami.
+func bolt(a: Vector2, b: Vector2) -> void:
+	var n := clampi(int(a.distance_to(b) / 0.09), 4, 60)
+	var side := (b - a).orthogonal().normalized()
+	var off := 0.0
+	for k in n + 1:
+		var t := float(k) / n
+		off = lerpf(off + _rng.randf_range(-0.09, 0.09), 0.0, smoothstep(0.7, 1.0, t))
+		var q := a.lerp(b, t) + side * off
+		_glow_p(Vector3(q.x, 0.28, q.y), Vector3.ZERO, _rng.randf_range(0.10, 0.22), 0.15, 0.03, Color(0.75, 0.9, 1.0, 1.0), Color(0.25, 0.5, 1.0, 0.0))
+	_glow_p(Vector3(b.x, 0.3, b.y), Vector3.ZERO, 0.2, 0.9, 0.2, Color(0.6, 0.8, 1.0, 0.9), Color(0.2, 0.4, 1.0, 0.0))
+
+
+func ring(p: Vector2, r0: float, r1: float, life: float, col: Color) -> void:
+	_glow_p(Vector3(p.x, 0.3, p.y), Vector3.ZERO, life, r0, r1, col, Color(col.r, col.g, col.b, 0.0), 0.0, 0.0, SHAPE_RING)
+
+
+func wind(p: Vector2, dir: Vector2) -> void:
+	var d := dir.rotated(_rng.randf_range(-0.35, 0.35))
+	_smoke_p(Vector3(p.x, 0.2, p.y), Vector3(d.x, 0.05, d.y) * _rng.randf_range(6.0, 9.0), 0.5, 0.08, 0.7, Color(0.9, 0.92, 0.88, 0.22), Color(0.9, 0.92, 0.88, 0.0), 1.0)
+	if _rng.randf() < 0.5:
+		_smoke_p(Vector3(p.x, 0.25, p.y), Vector3(d.x, 0.1, d.y) * 7.0, 0.8, 0.06, 0.06, Color(0.55, 0.42, 0.15, 1.0), Color(0.4, 0.45, 0.15, 0.4), 0.8, 0.0, 8.0)
+
+
+func mote(p: Vector2, col: Color) -> void:
+	_glow_p(Vector3(p.x, 0.3, p.y), Vector3.ZERO, 0.18, 0.12, 0.03, col, Color(col.r, col.g, col.b, 0.0))
+
+
+func fireworks(p: Vector2) -> void:
+	for k in 34:
+		var d := _rdir()
+		var sp := _rng.randf_range(4.0, 11.0)
+		var c := Color.from_hsv(_rng.randf(), 0.75, 1.0)
+		_glow_p(Vector3(p.x, 0.5, p.y), Vector3(d.x * sp, _rng.randf_range(1.0, 5.0), d.y * sp), _rng.randf_range(0.6, 1.2), 0.17, 0.04, c, Color(c.r, c.g, c.b, 0.0), 1.2, 6.0, SHAPE_SPARK, 0.06)
+
+
+## Odblask koguta na dachu radiowozu.
+func siren_flash(p: Vector2, col: Color) -> void:
+	_glow_p(Vector3(p.x, 0.75, p.y), Vector3.ZERO, 0.12, 0.7, 0.4, col, Color(col.r, col.g, col.b, 0.0))

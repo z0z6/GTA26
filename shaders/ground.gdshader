@@ -2,10 +2,9 @@ shader_type spatial;
 render_mode unshaded, depth_draw_opaque, cull_disabled;
 #include "res://shaders/common.gdshaderinc"
 
-uniform sampler2D gridtex : filter_nearest, repeat_disable;  // R8: klasa podloza
-uniform sampler2D bmask : filter_linear, repeat_disable;     // R8: pokrycie budynkami
-uniform vec2 grid_size = vec2(1074.0, 1001.0);
-uniform float wetness : hint_range(0.0, 1.0) = 1.0;   // 0 = suchy asfalt, 1 = mokry (widoczny od zmierzchu)
+uniform sampler2D gridtex : filter_nearest, repeat_disable;  // R8: klasa << 4 | podloze (okno wokol kamery)
+uniform sampler2D covtex : filter_linear, repeat_disable;    // R8: pokrycie budynkami
+uniform vec2 win_o = vec2(0.0);                              // lewy gorny rog okna (kafle swiata)
 varying vec3 wpos;
 
 void vertex() {
@@ -13,9 +12,8 @@ void vertex() {
 }
 
 int cls_at(ivec2 t) {
-	ivec2 g = ivec2(grid_size);
-	t = clamp(t, ivec2(0), g - 1);
-	return int(texelFetch(gridtex, t, 0).r * 255.0 + 0.5);
+	ivec2 q = clamp(t - ivec2(win_o), ivec2(0), ivec2(int(G_WIN) - 1));
+	return int(texelFetch(gridtex, q, 0).r * 255.0 + 0.5) & 15;
 }
 bool is_road(int c) { return c == 8 || c == 9 || c == 10; }
 
@@ -153,66 +151,15 @@ void fragment() {
 		col *= 1.0 - edge * 0.12;
 	}
 
-	// znaki poziome na drogach glownych
-	if ((c1 == 9 || c1 == 10) && w2 >= 0.0) {
-		ivec2 t = ivec2(floor(p));
-		int l = 0; int r = 0; int u = 0; int dn = 0;
-		for (int i = 1; i <= 4; i++) { if (is_road(cls_at(t + ivec2(-i, 0)))) l++; else break; }
-		for (int i = 1; i <= 4; i++) { if (is_road(cls_at(t + ivec2(i, 0)))) r++; else break; }
-		for (int i = 1; i <= 4; i++) { if (is_road(cls_at(t + ivec2(0, -i)))) u++; else break; }
-		for (int i = 1; i <= 4; i++) { if (is_road(cls_at(t + ivec2(0, i)))) dn++; else break; }
-		float ew = float(l + r + 1);
-		float eh = float(u + dn + 1);
-		if (min(ew, eh) >= 3.0 && min(ew, eh) < 7.0) {
-			float line = 0.0;
-			if (ew < eh) {
-				float cx = float(t.x - l) + ew * 0.5;
-				line = (1.0 - smoothstep(0.025, 0.05, abs(p.x - cx))) * step(fract(p.y * 1.1), 0.58);
-			} else {
-				float cy = float(t.y - u) + eh * 0.5;
-				line = (1.0 - smoothstep(0.025, 0.05, abs(p.y - cy))) * step(fract(p.x * 1.1), 0.58);
-			}
-			col = mix(col, vec3(0.90, 0.78, 0.25), line * 0.9);
-		}
-	}
-
 	// miekki cien budynkow (swiatlo z polnocnego zachodu)
 	vec2 sdir = normalize(vec2(0.6, 0.45));
 	float sh = 0.0;
 	for (int i = 1; i <= 3; i++) {
-		vec2 q = (p - sdir * float(i) * 0.5) / grid_size;
-		sh += texture(bmask, q).r;
+		vec2 q = (p - sdir * float(i) * 0.5 - win_o) / G_WIN;
+		sh += texture(covtex, q).r;
 	}
 	sh /= 3.0;
 	col *= 1.0 - 0.34 * clamp(sh, 0.0, 1.0);
 
-	// --- mokry asfalt: ciemniejsza nawierzchnia, kaluze i odbicia swiatel (tylko wieczorem i w nocy) ---
-	float wet = 0.0;
-	float dark_wet = smoothstep(0.1, 0.7, night) * wetness;
-	if (dark_wet > 0.001) {
-		float road = smoothstep(0.55, 1.1, roadw);
-		float puddle = smoothstep(0.50, 0.64, fbm(p * 0.28 + vec2(17.0, 5.0)));
-		wet = road * mix(0.55, 1.0, puddle) * dark_wet;
-		col *= 1.0 - 0.26 * wet;
-		col = apply_night(col, p);
-		if (wet > 0.01) {
-			// odbicie: swiatlo rozmazane wzdluz osi pionowej ekranu (jak odbicie latarni w kaluzy),
-			// w kaluzach mocniejsze i bardziej "lustrzane"
-			float reach = mix(0.5, 0.9, puddle);
-			vec3 refl = light_rgb(p) * 1.0;
-			for (int i = 1; i <= 3; i++) {
-				float o = float(i) * reach;
-				float wgt = 1.0 - float(i) * 0.25;
-				refl += (light_rgb(p + vec2(0.0, o)) + light_rgb(p - vec2(0.0, o))) * wgt;
-			}
-			refl *= 1.0 / 4.0;
-			float glint = 0.85 + 0.30 * vnoise(vec2(p.x * 9.0, p.y * 2.5 + TIME * 0.25));   // pionowe, drobne bloki swiatla
-			float spec = wet * mix(0.30, 0.75, puddle) * glint * lamps_on(night);
-			col += refl * spec * vec3(1.0, 0.96, 0.88);
-			col += vec3(0.020, 0.028, 0.050) * wet * puddle * night;   // chlodny polysk nieba w kaluzach
-		}
-	} else {
-		col = apply_night(col, p);
-	}
-	ALBEDO = to_lin(col);
+	ALBEDO = to_lin(apply_night(col, p));
 }

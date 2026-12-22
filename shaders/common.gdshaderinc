@@ -3,9 +3,11 @@ global uniform float g_night;                 // 0 = dzien, ~0.5 = zmierzch, 1 =
 global uniform sampler2D g_lightmap : filter_linear, repeat_disable;
 global uniform vec2 g_lm_origin;              // lewy gorny rog mapy swiatel (kafle swiata)
 #define night g_night
+const float G_WIN = 160.0;                    // okno terenu (= WIN w scripts/world.gd)
 const float LM_SIZE = 64.0;                   // rozmiar mapy swiatel w kaflach (= SIZE_TILES w lightmap.gd)
 
 float h21(vec2 p) {
+	p = mod(p, 719.0);                          // mapa ma 4700 kafli: bez tego szum gubi precyzje
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
 	return fract(p.x * p.y);
@@ -66,4 +68,25 @@ vec3 apply_night_bld(vec3 col, vec2 p, float glow, float reach) {
 vec3 apply_night_obj(vec3 col, vec2 p) {
 	if (night <= 0.001) return col;
 	return col * (night_ambient(night) * 1.45 + light_rgb(p) * lamps_on(night));
+}
+
+// Mokra nawierzchnia: przyciemnienie, kaluze i odbicia swiatel. wet_amt 0..1.
+vec3 wet_surface(vec3 col, vec2 p, float road, float wet_amt, float time) {
+	float wetness = wet_amt * smoothstep(-0.2, 0.7, night);
+	if (wetness < 0.01) return apply_night(col, p);
+	float puddle = smoothstep(0.50, 0.64, fbm(p * 0.28 + vec2(17.0, 5.0)));
+	float wet = road * mix(0.55, 1.0, puddle) * wetness;
+	col *= 1.0 - 0.26 * wet;
+	col = apply_night(col, p);
+	float reach = mix(0.5, 0.9, puddle);
+	vec3 refl = light_rgb(p);
+	for (int i = 1; i <= 3; i++) {
+		float o = float(i) * reach;
+		refl += (light_rgb(p + vec2(0.0, o)) + light_rgb(p - vec2(0.0, o))) * (1.0 - float(i) * 0.25);
+	}
+	refl *= 0.25;
+	float glint = 0.85 + 0.30 * vnoise(vec2(p.x * 9.0, p.y * 2.5 + time * 0.25));
+	col += refl * wet * mix(0.30, 0.75, puddle) * glint * lamps_on(night) * vec3(1.0, 0.96, 0.88);
+	col += vec3(0.05, 0.06, 0.08) * wet * puddle * (1.0 - 0.6 * night);
+	return col;
 }

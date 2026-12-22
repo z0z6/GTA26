@@ -1,9 +1,13 @@
 extends SceneTree
-## Test dymny: swiat, budynki, kolizje, mapa odleglosci, modele.
+## Test dymny: mapa regionu, skala, siec drog, kolizje, frakcje, bronie i zlecenia.
 ## Uruchomienie: godot --headless --path . --script res://tests/smoke.gd
 
 const Models := preload("res://scripts/models.gd")
 const FlowScript := preload("res://scripts/flow.gd")
+const Factions := preload("res://scripts/factions.gd")
+const Weapons := preload("res://scripts/weapons.gd")
+const Missions := preload("res://scripts/missions.gd")
+const Cfg := preload("res://scripts/scale_cfg.gd")
 
 var ok := true
 
@@ -13,54 +17,99 @@ func _initialize() -> void:
 	root.add_child(world)
 	var t0 := Time.get_ticks_msec()
 	world.setup()
-	print("setup ms: ", Time.get_ticks_msec() - t0)
-	_check(world.w == 1074 and world.h == 1001, "rozmiar siatki %dx%d" % [world.w, world.h])
-	var counts := {}
-	for i in world.w * world.h:
-		counts[world.cls[i]] = counts.get(world.cls[i], 0) + 1
-	_check(counts.get(12, 0) > 30000, "kafle zabudowy (%d)" % counts.get(12, 0))
-	_check(counts.get(7, 0) > 15000, "woda obecna")
-	var total_b := 0
-	for k in world._bld_index:
-		total_b += world._bld_index[k].size()
-	_check(total_b > 1500, "wielokaty budynkow (%d)" % total_b)
-	var s: Vector2 = world.find_start(Vector2i(533, 441))
-	_check(not world.blocked(s, 0.3), "start nie jest w scianie")
-	_check(world.blocked(Vector2(-5, 10), 0.3), "poza mapa jest lita")
-	_check(world.speed_at(Vector2(535.5, 439.5)) == 0.5, "strefa konferencji spowalnia")
-	var t1 := Time.get_ticks_msec()
+	print("wczytanie mapy ms: ", Time.get_ticks_msec() - t0)
+	var c := Vector2(world.w, world.h) * 0.5
+	var r_m: float = float(world.meta["radius"]) * Cfg.METRES_PER_TILE
+	_check(absf(r_m - 10000.0) < 60.0, "promien mapy to 10 km (%.0f m)" % r_m)
+	_check(absf(float(world.meta["mpt"]) - Cfg.METRES_PER_TILE) < 0.02, "skala siatki zgodna z gra (%.3f m/kafel)" % world.meta["mpt"])
+	_check(world.building_count() > 5000, "budynki (%d)" % world.building_count())
+	_check(world.places.size() >= 50, "miejscowosci (%d)" % world.places.size())
+	# odleglosci sprawdzone ze wspolrzednymi: Rynek - Zalew ok. 0,5 km, Karniewo ok. 8 km na zachod
+	var ry: Vector2 = world.place_pos("Rynek")
+	var ka: float = ry.distance_to(world.place_pos("Karniewo")) * Cfg.METRES_PER_TILE
+	_check(ka > 7000.0 and ka < 9000.0, "Karniewo lezy %.1f km od Rynku" % (ka / 1000.0))
+	# siec drog
+	var roads = world.roads
+	var seen := {}
+	var st := [roads.nearest_node(ry)]
+	seen[st[0]] = true
+	while not st.is_empty():
+		for o in roads.adj.get(st.pop_back(), []):
+			if not seen.has(o[0]):
+				seen[o[0]] = true
+				st.append(o[0])
+	_check(seen.size() > roads.adj.size() * 0.98, "siec drog jest spojna (%d z %d wezlow)" % [seen.size(), roads.adj.size()])
+	for v in ["Karniewo", "Stary Szelków", "Szlasy-Łozino", "Czerwonka", "Dąbrówka", "Szwelice", "Chyliny"]:
+		var rt: PackedVector2Array = roads.route(ry, world.place_pos(v))
+		var L := 0.0
+		for i in range(1, rt.size()):
+			L += rt[i].distance_to(rt[i - 1])
+		_check(rt.size() > 5 and L < ry.distance_to(world.place_pos(v)) * 1.7, "trasa Rynek - %s: %.1f km" % [v, L * Cfg.METRES_PER_TILE / 1000.0])
+	var names := {}
+	for w in roads.ways:
+		names[w["n"]] = true
+	for n in ["Przasnyska", "Adama Mickiewicza", "Warszawska", "Kolejowa"]:
+		_check(names.has(n), "ulica " + n)
+	# kolizje i chunki
+	var s: Vector2 = world.find_start(Vector2i(ry))
 	world.build_all_near(s)
-	_check(world.chunk_count() >= 20, "chunki zbudowane (%d, %d ms)" % [world.chunk_count(), Time.get_ticks_msec() - t1])
-	for jump in [Vector2(300, 300), Vector2(900, 800), Vector2(100, 900)]:
-		world.build_all_near(jump)
-	_check(world.chunk_count() <= 30, "chunki sa zwalniane (%d)" % world.chunk_count())
-	# mapa odleglosci
+	_check(not world.blocked(s, 0.13), "start nie jest w scianie")
+	_check(world.is_solid_at(Vector2(-5, 10)) and world.is_solid_at(Vector2(30, 30)), "poza mapa jest lito")
+	var inside := 0
+	for b in world._bld_index[Vector2i(floori(s.x / 24), floori(s.y / 24))]:
+		if b.has("q") and world.is_solid_at(Vector2(b["q"][0], b["q"][1])):
+			inside += 1
+	_check(inside > 3, "srodki budynkow sa lite (%d)" % inside)
+	for j in [c + Vector2(900, 900), c - Vector2(1500, 300), c + Vector2(0, 2000)]:
+		world.build_all_near(j)
+	_check(world.chunk_count() <= 49, "chunki sa zwalniane (%d)" % world.chunk_count())
+	world.build_all_near(s)
 	var flow = FlowScript.new(world)
+	flow.start(s)
 	flow.step(100000, s)
-	_check(flow.dist_at(s) == 0, "mapa odleglosci: zero w punkcie gracza")
-	var far := s + Vector2(6, 0)
-	var nt: Vector2 = flow.next_target(far)
-	_check(flow.dist_at(far) > 0 and nt != Vector2.ZERO, "mapa odleglosci prowadzi do gracza")
-	# modele
-	var cfg := preload("res://scripts/scale_cfg.gd")
+	_check(flow.dist_at(s) == 0 and flow.next_target(s + Vector2(5, 0)) != Vector2.ZERO, "mapa odleglosci prowadzi do gracza")
+	# proporcje: czlowiek, auto, droga krajowa
+	var person_m: float = 0.70 * 1.25 * Cfg.PEOPLE * Cfg.METRES_PER_TILE
+	_check(person_m > 1.6 and person_m < 1.9, "czlowiek ma %.2f m" % person_m)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
-	for kind in ["player", "wind", "chw", "kon", "kom", "npc"]:
-		var m: Dictionary = Models.person(kind, rng)
-		_check(m["mesh"].get_surface_count() == 1, "model postaci " + kind)
-	for bt in 9:
-		var c: Dictionary = Models.car(bt, rng)
-		_check(c["mesh"].get_surface_count() == 1 and c["length"] > 0.6, "model auta typ %d (%s, %.1f m)" % [bt, c["name"], c["length"] * cfg.METRES_PER_TILE])
-	_check(Models.items().size() == 7, "przedmioty do rzucania")
-	_check(cfg.ZOOM >= 1.0 and cfg.PEOPLE > 0.0, "skala realiow: ZOOM >= 1, PEOPLE > 0")
-	var person_m: float = 0.70 * 1.25 * cfg.PEOPLE * cfg.METRES_PER_TILE
-	_check(person_m > 1.6 and person_m < 1.9, "czlowiek ma realny wzrost (%.2f m)" % person_m)
-	_check(absf(cfg.fov(24.0) - rad_to_deg(2.0 * atan(tan(deg_to_rad(12.0)) / cfg.ZOOM))) < 0.001 and cfg.fov(24.0) <= 24.0, "FOV po przyblizeniu jest wezszy")
-	var bal := preload("res://scripts/balance.gd")
-	_check(bal.touch_fine(1200) == 720.0 and bal.DEBT_MAX > bal.DEBT_START and bal.INTEREST_PER_MIN < 0.032, "balans: lzejsza presja dlugu")
-	_check(bal.GUN_START_AMMO > 0 and bal.GUN_STUN > 2.4 and bal.GUN_RANGE > 4.0, "pistolet: amunicja, ogluszenie silniejsze niz petarda, zasieg")
+	for bt in Models.BODY_NAMES.size():
+		var m: Dictionary = Models.car(bt, rng)
+		_check(absf(m["length"] * Cfg.METRES_PER_TILE - Models.CAR_REAL_M[bt]) < 0.05, "%s: %.1f m" % [Models.BODY_NAMES[bt], m["length"] * Cfg.METRES_PER_TILE])
+	var rw: float = 0.0
+	for w in roads.ways:
+		if w["k"] == 0:
+			rw = float(w["w"]) * Cfg.METRES_PER_TILE
+			break
+	_check(rw > 6.5 and rw < 10.0, "droga krajowa ma %.1f m jezdni" % rw)
+	# zawartosc
+	for f in Factions.ORDER:
+		var L: Dictionary = Factions.LIST[f]
+		_check(Models.person(f, rng)["mesh"].get_surface_count() == 1 and L["foes"].size() > 0, "frakcja " + L["name"])
+		for g in L["guns"]:
+			_check(Weapons.LIST.has(g), "  bron " + g)
+	_check(Weapons.ORDER.size() >= 15, "bronie gracza (%d)" % Weapons.ORDER.size())
+	var ids := {}
+	var kinds := ["goto", "steal", "bring", "ko", "chase", "collect", "smash", "lose", "survive", "race"]
+	for m in Missions.LIST:
+		ids[m["id"]] = true
+		var good := true
+		for q in m["steps"]:
+			good = good and kinds.has(q["t"])
+			for k in ([q["at"]] if q.has("at") else []) + (q["pts"] if q.has("pts") else []):
+				if not (k as String).begins_with("hq:"):
+					good = good and _known(world, k)
+		_check(good, "zlecenie „%s”" % m["title"])
+	_check(ids.size() == Missions.LIST.size() and ids.size() >= 25, "zlecenia (%d)" % ids.size())
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
+
+
+func _known(world, k: String) -> bool:
+	for p in world.places + world.labels:
+		if p[0] == k:
+			return true
+	return false
 
 
 func _check(cond: bool, label: String) -> void:

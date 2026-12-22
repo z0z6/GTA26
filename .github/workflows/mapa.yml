@@ -1,0 +1,50 @@
+name: Dokładna mapa okolicy (10 km)
+
+# Ręcznie, jednorazowo: pobiera z Overpass pełne dane OSM w promieniu 10 km (prawdziwe budynki wsi, wszystkie drogi),
+# przebudowuje mapę gry i zapisuje wynik w gałęzi, z której uruchomiono workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mapa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy opencv-python-headless scipy pillow
+      - name: Pobierz dane OSM (jedno zapytanie)
+        run: |
+          python3 - <<'PY'
+          import re, urllib.parse, urllib.request, json
+          src = open("tools/build_region.py", encoding="utf-8").read()
+          q = src[src.index("[out:json]"):src.index("out body;") + 9]
+          req = urllib.request.Request("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": q}).encode(),
+                                       headers={"User-Agent": "szara-strefa-map-build (jednorazowe pobranie)"})
+          raw = urllib.request.urlopen(req, timeout=300).read()
+          n = len(json.loads(raw)["elements"])
+          assert n > 20000, f"za malo danych: {n}"
+          open("okolica.osm.json", "wb").write(raw)
+          print("obiekty:", n, "MB:", len(raw) // 1000000)
+          PY
+      - run: python3 tools/build_region.py
+      - name: Test mapy
+        run: |
+          curl -sL -o godot.zip "https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip"
+          unzip -oq godot.zip -d /tmp/godot
+          G=/tmp/godot/Godot_v4.4.1-stable_linux.x86_64
+          rm godot.zip
+          $G --headless --path . --import
+          $G --headless --path . --script res://tests/smoke.gd
+      - name: Zapisz mapę w repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data/region.bin data/region.json data/roads.json data/buildings.json data/overview.png
+          git commit -m "Dokładna mapa okolicy z OpenStreetMap" || echo "bez zmian"
+          git push

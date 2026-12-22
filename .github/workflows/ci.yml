@@ -23,8 +23,11 @@ jobs:
       - name: Import zasobów
         run: $GODOT --headless --path . --import
 
-      - name: Test dymny (siatka, budynki, kolizje, mapa odległości, modele)
+      - name: Test dymny (mapa, skala, sieć dróg, frakcje, zlecenia)
         run: $GODOT --headless --path . --script res://tests/smoke.gd
 
-      - name: Symulacja rozgrywki (40 s, bez okna)
-        run: $GODOT --headless --path . -- --autoplay=40 --steps=10
+      - name: Symulacja rozgrywki (120 s, bez okna)
+        run: $GODOT --headless --path . -- --autoplay=120 --steps=6 --seed=1
+
+      - name: Bot przechodzi wszystkie zlecenia i sprawdza bronie
+        run: $GODOT --headless --path . --script res://tests/play.gd -- --seed=1 --demo=test

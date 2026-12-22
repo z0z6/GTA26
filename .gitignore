@@ -1,0 +1,6 @@
+.godot/
+build/
+__pycache__/
+*.bak
+out_osm/
+okolica.osm.json

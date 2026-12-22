@@ -1,121 +1,145 @@
 extends Node3D
-## Glowny kontroler gry: tworzy swiat, kamere, interfejs, wierzycieli, przechodniow i ruch uliczny.
-## Argumenty testowe (po "--"): --shot=plik.png --at=x,z --night --autoplay=sekundy --seed=n
+## SZARA STREFA: glowny kontroler gry. Swiat, kamera, gracz, pojazdy, frakcje, sluzby ("dym"), dlug, zlecenia, zapis.
+## Argumenty testowe (po "--"): --shot=plik.png --at=x,z --night --dusk --rain --demo=nazwa --autoplay=sekundy --steps=n --seed=n
 
 const WorldScript := preload("res://scripts/world.gd")
 const FlowScript := preload("res://scripts/flow.gd")
 const PlayerScript := preload("res://scripts/player.gd")
-const EnemyScript := preload("res://scripts/enemy.gd")
-const NpcScript := preload("res://scripts/npc.gd")
-const CarScript := preload("res://scripts/car.gd")
-const ProjectileScript := preload("res://scripts/projectile.gd")
+const ActorScript := preload("res://scripts/actor.gd")
+const VehicleScript := preload("res://scripts/vehicle.gd")
+const CombatScript := preload("res://scripts/combat.gd")
+const MissionsScript := preload("res://scripts/missions.gd")
+const Factions := preload("res://scripts/factions.gd")
+const Weapons := preload("res://scripts/weapons.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const SfxScript := preload("res://scripts/sfx.gd")
 const Models := preload("res://scripts/models.gd")
 const MeshBuilder := preload("res://scripts/mesh_builder.gd")
-const CharacterScript := preload("res://scripts/character.gd")
 const LightMapScript := preload("res://scripts/lightmap.gd")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
-const Balance := preload("res://scripts/balance.gd")
 const PostFxScript := preload("res://scripts/postfx.gd")
 const EffectsScript := preload("res://scripts/effects.gd")
 const SHADOW_SHADER: Shader = preload("res://shaders/shadow.gdshader")
 
-const NIGHT_DUSK := 0.5     # etapy doby: 0 dzien, 0.5 zmierzch, 1 noc
-const START_TILE := Vector2i(533, 441)
 const CAM_HEIGHT := 40.0
-const FOV_MIN := 15.0
-const FOV_MAX := 36.0
-const FOV_DEFAULT := 24.0
-const WAVES := [[0.0, "wind"], [18.0, "chw"], [40.0, "kon"], [65.0, "kom"], [95.0, "wind"], [125.0, "chw"], [155.0, "kon"], [190.0, "kom"]]
-const LABELS := [
-	["Rynek", 534, 442], ["Zalew", 608, 352], ["Park Sapera", 577, 505], ["Szpital miejski", 296, 544],
-	["Cmentarz miejski", 353, 732], ["Jarmark", 367, 294], ["Mleczarnia", 352, 192], ["Stadion", 645, 561],
-	["Liceum", 471, 411], ["Stacja wąskotorowa", 358, 419], ["Osiedle Ciechanowska", 440, 353],
-]
-const CAR_WEIGHTS := [10, 20, 20, 15, 12, 8, 6, 5, 4]
+const DAY_LEN := 600.0                 # sekund na dobe
+const DEBT_START := 12480.0
+const DEBT_MAX := 40000.0
+const INTEREST := 0.006                # odsetki na minute
+const HEAT_STEPS := [6.0, 22.0, 42.0, 64.0, 86.0]
+const CAR_WEIGHTS := [10, 20, 20, 15, 12, 8, 7, 5, 4, 0]
+const SAVE := "user://szara_strefa.json"
+const GARAGE_COST := 250
+const PKS_COST := 15
 
 var rng := RandomNumberGenerator.new()
 var world
-var lights            # mapa swiatel (scripts/lightmap.gd)
-var postfx            # bloom (scripts/postfx.gd)
-var fx                # efekty: wybuchy, dym, slady opon (scripts/effects.gd)
+var lights
+var postfx
+var fx
 var flow
-var player
-var cam: Camera3D
+var combat
+var missions
+var sfx
 var hud
-var state := "menu"
+var player
+var pcar = null                        # pojazd prowadzony przez gracza
+var cam: Camera3D
+var cam_pos := Vector2.ZERO
+var state := "menu"                    # menu, play, down (SOR/dolek), map, shop, pause
 var time := 0.0
-var debt := Balance.DEBT_START
-var spent := 0.0
-var end_msg := ""
-var banner := ""
-var banner_t := 0.0
-var district := ""          # nazwa dzielnicy, w ktorej jest gracz (zolty baner jak w GTA 2)
-var district_t := 0.0
-const DISTRICT_SHOW := 3.6
-const DISTRICT_RADIUS := 15.0
-var shake := 0.0
-var enemies: Array = []
-var npcs: Array = []
-var cars: Array = []
-var projectiles: Array = []
-var coins: Array = []
-var bags: Array = []
-var floats: Array = []
-var zones: Array = []
-var items: Array = []
-var wave_idx := 0
-var night_target := 0.0
+var clock := 0.36                      # 0..1 pora doby
 var night_cur := 0.0
+var rain := 0.0
+var rain_target := 0.0
+var rain_t := 120.0
+var cash := 60.0
+var debt := DEBT_START
+var rep := {}
+var heat := 0.0
+var unseen := 0.0
+var arrest := 0.0
+var stats := {"ko": 0, "stolen": 0, "boom": 0, "missions": 0, "shots": 0}
+var actors: Array = []
+var vehicles: Array = []
+var props: Array = []
+var pickups: Array = []
+var floats: Array = []
+var spots: Array = []                  # miejsca z interakcja: {pos, kind, fac, label}
+var items: Array = []
+var hq := {}
+var shake := 0.0
+var aim_dir := Vector2(0, -1)
+var wreck_mat: ShaderMaterial
+var down_kind := ""
+var down_t := 0.0
+var fade := 0.0
+var place := ""
+var street := ""
+var zoom := 1.0
 var joy_active := false
 var joy_origin := Vector2.ZERO
 var joy_pos := Vector2.ZERO
-var _next_item := 0
-var _fov_target := ScaleCfg.fov(FOV_DEFAULT)
+var joy_idx := -1
+var touch := false
+var mouse_fire := false
+var btn_fire := false
+var btn_sprint := false
+var view_h := 7.0
+var spotted := false                   # czy sluzby widza gracza
+var _law_t := 0.0
+var _wind_t := 45.0
+var _dir_t := 0.0
+var _hud_t := 0.0
+var _save_t := 30.0
+var _crate_t := 0.0
+var _shadow_mm: MultiMesh
 var _lamp_t := 0.0
 var _lamp_cache: Array = []
-var _cam_pos := Vector2.ZERO
-var _shadow_mm: MultiMesh
-var _coin_mesh: ArrayMesh
-var _bag_mesh: ArrayMesh
-var _labels: Array = []
 var _frames := 0
 var _shot := ""
 var _autoplay := 0.0
-var _fxdemo := Vector2.ZERO
+var _steps := 1
 var _auto_dir := Vector2.ZERO
 var _auto_t := 0.0
-var time_scale_test := 1.0
-var _steps := 1
-var stats := {"thrown": 0, "shots": 0, "hits": 0, "car_fines": 0, "touches": 0}
+var _demo := ""
+var _fps_acc := 0.0
+var _crate_mesh: ArrayMesh
+var _coin_mesh: ArrayMesh
+var _item_mesh: ArrayMesh
+var errors := 0
 
 
 func _ready() -> void:
-	rng.seed = 20261027
-	var at_override := Vector2.ZERO
-	var has_at := false
-	var test_night := false
-	var test_dusk := false
+	rng.randomize()
+	touch = DisplayServer.is_touchscreen_available()
+	var at := Vector2.INF
+	var forced := ""
 	for a in OS.get_cmdline_user_args():
+		var v := a.get_slice("=", 1)
 		if a.begins_with("--shot="):
-			_shot = a.substr(7)
+			_shot = v
 		elif a.begins_with("--at="):
-			var parts := a.substr(5).split(",")
-			at_override = Vector2(float(parts[0]), float(parts[1]))
-			has_at = true
-		elif a == "--night":
-			test_night = true
-		elif a == "--dusk":
-			test_dusk = true
+			at = Vector2(float(v.get_slice(",", 0)), float(v.get_slice(",", 1)))
+		elif a == "--night" or a == "--dusk":
+			forced = a
+		elif a == "--rain":
+			rain = 1.0
+			rain_target = 1.0
+		elif a.begins_with("--demo="):
+			_demo = v
 		elif a.begins_with("--autoplay="):
-			_autoplay = float(a.substr(11))
-		elif a.begins_with("--fxdemo="):
-			var q := a.substr(9).split(",")
-			_fxdemo = Vector2(float(q[0]), float(q[1]))
-		elif a.begins_with("--seed="):
-			rng.seed = int(a.substr(7))
+			_autoplay = float(v)
 		elif a.begins_with("--steps="):
-			_steps = int(a.substr(8))
+			_steps = int(v)
+		elif a.begins_with("--seed="):
+			rng.seed = int(v)
+	if forced == "--night":
+		clock = 0.98
+	elif forced == "--dusk":
+		clock = 0.80
+	for f in Factions.ORDER:
+		rep[f] = 0.0
 	lights = LightMapScript.new()
 	add_child(lights)
 	postfx = PostFxScript.new()
@@ -123,49 +147,140 @@ func _ready() -> void:
 	fx = EffectsScript.new()
 	add_child(fx)
 	fx.setup(self)
+	sfx = SfxScript.new()
+	add_child(sfx)
+	sfx.setup(self)
 	world = WorldScript.new()
 	add_child(world)
 	world.setup()
 	flow = FlowScript.new(world)
+	combat = CombatScript.new()
+	add_child(combat)
+	combat.setup(self)
+	missions = MissionsScript.new()
+	missions.game = self
 	items = Models.items()
-	_coin_mesh = Models.coin()
-	_bag_mesh = Models.pickup_bag()
-
-	var start: Vector2 = world.find_start(START_TILE)
-	if has_at:
-		start = at_override
+	_make_meshes()
+	_place_spots()
+	var start: Vector2 = world.find_start(Vector2i(world.place_pos("Rynek")))
 	player = PlayerScript.new()
 	add_child(player)
 	player.setup(world, start)
-
+	_load()
+	if at != Vector2.INF:
+		player.pos = at
+		player._sync()
 	cam = Camera3D.new()
-	cam.fov = ScaleCfg.fov(FOV_DEFAULT)
 	cam.near = 1.0
 	cam.far = 160.0
 	cam.rotation_degrees = Vector3(-90, 0, 0)
-	_cam_pos = start
-	cam.position = Vector3(start.x, CAM_HEIGHT, start.y)
+	cam_pos = player.pos
+	cam.position = Vector3(cam_pos.x, CAM_HEIGHT, cam_pos.y)
 	add_child(cam)
 	cam.current = true
-
 	_build_shadow_layer()
-	_build_zones()
-	_build_labels()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = HudScript.new()
 	hud.game = self
 	layer.add_child(hud)
-
-	night_target = 1.0 if test_night else (NIGHT_DUSK if test_dusk else 0.0)
-	world.set_night(night_target)
-	night_cur = night_target
-	world.build_all_near(start)
-	flow.start(start)
-	flow.step(100000, start)
-	_populate_initial()
-	if _autoplay > 0.0:
+	night_cur = _night_target()
+	world.set_night(night_cur)
+	world.build_all_near(player.pos)
+	flow.start(player.pos)
+	flow.step(100000, player.pos)
+	for i in 60:
+		_director(true)
+	if _autoplay > 0.0 or _demo != "":
 		start_game()
+	if _demo != "":
+		_run_demo()
+
+
+func _make_meshes() -> void:
+	wreck_mat = ShaderMaterial.new()
+	wreck_mat.shader = preload("res://shaders/object.gdshader")
+	wreck_mat.set_shader_parameter("tint", Color(0.16, 0.15, 0.15))
+	_coin_mesh = Models.coin()
+	var mb := MeshBuilder.new()
+	mb.box(Vector3(0, 0.09, 0), Vector3(0.26, 0.18, 0.20), Color("#7c5a33"))
+	mb.box(Vector3(0, 0.185, 0), Vector3(0.27, 0.02, 0.05), Color("#e0b43a"))
+	mb.box(Vector3(0, 0.185, 0), Vector3(0.05, 0.022, 0.21), Color("#e0b43a"))
+	_crate_mesh = mb.to_mesh()
+	mb = MeshBuilder.new()
+	mb.sphere(Vector3(0, 0.12, 0), Vector3(0.12, 0.10, 0.12), Color("#ffd34d"), 0.0, 8, 5)
+	mb.cylinder_y(Vector3(0, 0.02, 0), 0.2, 0.01, Color(1.0, 0.95, 0.6, 0.5), 0.0, 12)
+	_item_mesh = mb.to_mesh()
+
+
+func _place_spots() -> void:
+	for f in Factions.ORDER:
+		var nm: String = Factions.LIST[f]["hq"]
+		var p := Vector2.ZERO
+		if nm == "Rondo":
+			for w in world.roads.ways:
+				if (w["n"] as String).begins_with("Rondo"):
+					p = world.roads.nodes[int(w["i"][0])]
+					break
+		else:
+			p = world.place_pos(nm)
+		var q: Vector2 = world.roadside(p, 0.75)
+		hq[f] = q
+		_spot(q, "board", f, "Tablica: " + Factions.LIST[f]["name"], Color(Factions.LIST[f]["col"]))
+	var ry: Vector2 = world.place_pos("Rynek")
+	_spot(world.roadside(ry + Vector2(-9, 5), 0.8), "kasa", "", "Kasa: spłata długu", Color("#58a058"))
+	_spot(world.roadside(world.place_pos("Jarmark"), 0.9), "shop", "", "Jarmark: broń i różności", Color("#b0508a"))
+	_spot(world.roadside(ry + Vector2(14, -10), 0.8), "shop", "", "Budka z różnościami", Color("#b0508a"))
+	var poi: Dictionary = world.meta["poi"]
+	if poi.has("warsztat"):
+		_spot(world.roadside(Vector2(poi["warsztat"][0], poi["warsztat"][1]), 0.4), "garage", "", "Warsztat u Zenka", Color("#3f7fd0"))
+	for v in ["Jankowo", "Karniewo", "Stary Szelków", "Czerwonka", "Pomaski Wielkie", "Szlasy-Łozino"]:
+		_spot(world.roadside(world.place_pos(v) + Vector2(7, 3), 0.4), "garage", "", "Warsztat, " + v, Color("#3f7fd0"))
+	_spot(world.roadside(world.place_pos("Osiedle Królów Polskich"), 0.4), "garage", "", "Garaże na osiedlu", Color("#3f7fd0"))
+	for s in world.stops:
+		_spot(s, "pks", "", "Przystanek", Color("#e8e4da"))
+	for pl in world.places:
+		_spot(world.roadside(pl[1], 0.6), "pks", "", "Przystanek: " + pl[0], Color("#e8e4da"))
+
+
+func _spot(p: Vector2, kind: String, f: String, label: String, col: Color) -> void:
+	spots.append({"pos": p, "kind": kind, "fac": f, "label": label})
+	var mb := MeshBuilder.new()
+	var glow := Color(col.r, col.g, col.b, 0.5)
+	match kind:
+		"board":
+			for sx in [-0.26, 0.26]:
+				mb.box(Vector3(sx, 0.22, 0), Vector3(0.035, 0.44, 0.035), Color("#5a4128"))
+			mb.box(Vector3(0, 0.34, 0), Vector3(0.58, 0.28, 0.05), Color("#e8e2cf"))
+			mb.box(Vector3(0, 0.50, 0), Vector3(0.66, 0.05, 0.16), glow)
+			for k in 4:
+				mb.box(Vector3(-0.2 + k * 0.13, 0.34, 0.028), Vector3(0.10, 0.12, 0.006), [Color("#f6f3e6"), col, Color("#d8c26a"), Color("#c9d6e0")][k])
+			mb.cylinder_y(Vector3(0, 0.008, 0.35), 0.24, 0.006, glow, 0.0, 14)
+		"kasa":
+			mb.box(Vector3(0, 0.28, 0), Vector3(0.34, 0.56, 0.24), Color("#3b4a40"))
+			mb.box(Vector3(0, 0.40, 0.125), Vector3(0.24, 0.16, 0.01), glow)
+			mb.box(Vector3(0, 0.575, 0), Vector3(0.36, 0.04, 0.26), col)
+		"shop":
+			mb.box(Vector3(0, 0.22, 0), Vector3(0.75, 0.44, 0.36), Color("#c9b896"))
+			for k in 6:
+				mb.box(Vector3(-0.36 + k * 0.145, 0.5, 0.06), Vector3(0.145, 0.03, 0.56), col if k % 2 == 0 else Color("#f2eee2"))
+			mb.box(Vector3(0, 0.30, 0.185), Vector3(0.5, 0.12, 0.01), Color(1.0, 0.9, 0.6, 0.5))
+		"garage":
+			mb.box(Vector3(0, 0.012, 0), Vector3(1.3, 0.008, 1.3), Color("#23272d"))
+			for k in 4:
+				var a := TAU * k / 4.0
+				mb.box(Vector3(cos(a) * 0.62, 0.02, sin(a) * 0.62), Vector3(0.06 + absf(sin(a)) * 1.2, 0.01, 0.06 + absf(cos(a)) * 1.2), glow)
+			mb.box(Vector3(0.62, 0.3, -0.62), Vector3(0.05, 0.6, 0.05), Color("#7a7d80"))
+			mb.box(Vector3(0.62, 0.62, -0.62), Vector3(0.36, 0.18, 0.05), col)
+		"pks":
+			mb.cylinder_y(Vector3(0, 0.28, 0), 0.014, 0.56, Color("#8a8d92"), 0.0, 6)
+			mb.box(Vector3(0, 0.55, 0), Vector3(0.17, 0.17, 0.02), Color("#1f55b5"))
+			mb.box(Vector3(0, 0.55, 0.012), Vector3(0.10, 0.07, 0.006), Color("#f4f4f0"))
+	var mi := MeshInstance3D.new()
+	mi.mesh = mb.to_mesh()
+	mi.material_override = world.obj_mat
+	mi.position = Vector3(p.x, 0, p.y)
+	add_child(mi)
 
 
 func _build_shadow_layer() -> void:
@@ -174,578 +289,1152 @@ func _build_shadow_layer() -> void:
 	_shadow_mm = MultiMesh.new()
 	_shadow_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_shadow_mm.mesh = pm
-	_shadow_mm.instance_count = 120
-	for i in 120:
-		_shadow_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0, -50, 0)))
+	_shadow_mm.instance_count = 100
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = _shadow_mm
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADOW_SHADER
 	mmi.material_override = mat
-	mmi.custom_aabb = AABB(Vector3(-5000, -1, -5000), Vector3(10000, 2, 10000))
+	mmi.custom_aabb = AABB(Vector3(-9000, -1, -9000), Vector3(18000, 2, 18000))
 	add_child(mmi)
 
 
-func _build_zones() -> void:
-	var mb := MeshBuilder.new()
-	for z in world.ZONES:
-		var r := Rect2(z[0], z[1], z[2], z[3])
-		var d := {"rect": r, "kind": z[5], "label": z[4]}
-		zones.append(d)
-		var c := r.get_center()
-		if z[5] == "konf":
-			mb.box(Vector3(c.x, 0.015, c.y), Vector3(r.size.x, 0.03, r.size.y), Color("#b53a36"))
-			for sx in [-1.0, 1.0]:
-				mb.cylinder_y(Vector3(c.x + sx * (r.size.x * 0.5 - 0.3), 0.3, c.y), 0.05, 0.6, Color("#e8e4da"), 0.0, 6)
-			mb.box(Vector3(c.x, 0.5, c.y), Vector3(r.size.x - 0.6, 0.05, 0.05), Color("#d33a3a"))
-		else:
-			mb.box(Vector3(c.x, 0.012, c.y), Vector3(r.size.x, 0.024, r.size.y), Color("#7a5a3c"))
-			mb.box(Vector3(c.x, 0.026, c.y), Vector3(r.size.x - 0.8, 0.02, r.size.y - 0.8), Color("#4f3a26"))
-			for k in int(r.size.x):
-				var col := Color("#e8761f") if k % 2 == 0 else Color("#f2f2ee")
-				mb.box(Vector3(r.position.x + k + 0.5, 0.18, r.position.y + 0.1), Vector3(0.9, 0.3, 0.12), col)
-				mb.box(Vector3(r.position.x + k + 0.5, 0.18, r.end.y - 0.1), Vector3(0.9, 0.3, 0.12), col)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mb.to_mesh()
-	mi.material_override = world.obj_mat
-	add_child(mi)
-	# figury "samorzadowcow" przy wstedze: zmyslone archetypy
-	for z in zones:
-		if z["kind"] == "konf":
-			var c: Vector2 = (z["rect"] as Rect2).get_center()
-			for k in 3:
-				var m: Dictionary = Models.person("wind", rng)
-				var ch = CharacterScript.new()
-				add_child(ch)
-				ch.setup(m["mesh"], m["scale"])
-				ch.position = Vector3(c.x - 1.2 + k * 1.2, 0.0, c.y + 0.7)
-				ch.rotation.y = PI * 0.0
-		var lb := _mk_label(z["label"], 52, Color("#3a1f1c"))
-		lb.position = Vector3((z["rect"] as Rect2).get_center().x, 1.6, (z["rect"] as Rect2).get_center().y)
+# ------------------------------------------------------------------ pomocnicze
+func player_pos() -> Vector2:
+	return pcar.pos if pcar != null else player.pos
 
 
-func _mk_label(text: String, fs: int, col: Color) -> Label3D:
-	var l := Label3D.new()
-	l.text = text
-	l.font_size = fs
-	l.pixel_size = 0.011 * 1.5 / ScaleCfg.ZOOM      # napisy w swiecie: ta sama wielkosc na ekranie co przy ZOOM 1,5
-	l.modulate = col
-	l.outline_size = 14
-	l.outline_modulate = Color(1, 1, 1, 0.9)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	l.shaded = false
-	add_child(l)
+func resolve(k: String) -> Vector2:
+	if k.begins_with("hq:"):
+		return hq[k.substr(3)]
+	return world.roadside(world.place_pos(k), 0.5)
+
+
+func rep_of(f: String) -> float:
+	return rep.get(f, 0.0)
+
+
+func heat_level() -> int:
+	var l := 0
+	for s in HEAT_STEPS:
+		if heat >= s:
+			l += 1
 	return l
 
 
-func _build_labels() -> void:
-	for L in LABELS:
-		var lb := _mk_label(L[0], 44, Color("#22211d"))
-		lb.position = Vector3(L[1], 2.2, L[2])
-		_labels.append(lb)
+func set_heat_min(l: int) -> void:
+	if l > 0:
+		heat = maxf(heat, HEAT_STEPS[l - 1] + 4.0)
+		unseen = 0.0
 
 
-func nearest_zone(p: Vector2, max_d: float):
+func crime(v: float, _at: Vector2) -> void:
+	if state != "play":
+		return
+	var l0 := heat_level()
+	heat = minf(100.0, heat + v * (1.0 if spotted or heat > 5.0 else 0.75))
+	unseen = 0.0
+	if heat_level() > l0:
+		sfx.play("alert")
+
+
+func add_rep(f: String, v: float, spread := true) -> void:
+	if not rep.has(f):
+		return
+	rep[f] = clampf(rep[f] + v, -100.0, 100.0)
+	if spread and v > 0.0:
+		for e in Factions.LIST[f]["foes"]:
+			add_rep(e, -v * 0.5, false)
+	if absf(v) >= 2.0:
+		hud.rep_flash(f)
+
+
+func earn(v: float, at: Vector2, why := "") -> void:
+	cash += v
+	add_float("+%d zł%s" % [int(v), "" if why == "" else " (" + why + ")"], at, Color("#9be58a"))
+
+
+func add_float(t: String, p: Vector2, c: Color, ttl := 1.5) -> void:
+	if floats.size() > 14:
+		floats.pop_front()
+	floats.append({"text": t, "pos": p, "col": c, "t": ttl, "rise": 0.0})
+
+
+# ------------------------------------------------------------------ tworzenie
+func spawn_vehicle(body: int, p: Vector2, a: float, mode: String, f := ""):
+	var v = VehicleScript.new()
+	add_child(v)
+	v.setup(self, body, p, a, mode, f)
+	vehicles.append(v)
+	return v
+
+
+func remove_vehicle(v) -> void:
+	vehicles.erase(v)
+	v.queue_free()
+
+
+func spawn_actor(f: String, p: Vector2, opt := {}):
+	var a = ActorScript.new()
+	add_child(a)
+	a.setup(self, f, p, opt)
+	actors.append(a)
+	return a
+
+
+func _free_near(p: Vector2, r := 3.0) -> Vector2:
+	for i in 24:
+		var q := p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, r) * (0.3 + i / 24.0)
+		if not world.blocked(q, 0.14):
+			return q
+	return world.find_start(Vector2i(p))
+
+
+func spawn_fighter(f: String, p: Vector2, opt := {}):
+	return spawn_actor(f, _free_near(p, 1.5), opt)
+
+
+func spawn_fighter_near(f: String, opt := {}) -> void:
+	var p := _ring(view_h * 1.1 + 2.0, view_h * 1.1 + 7.0, true)
+	if p != Vector2.INF:
+		var a = spawn_actor(f, p, opt)
+		a.angry = 60.0
+
+
+func count_mission_foes() -> int:
+	var n := 0
+	for a in actors:
+		if a.mission and a.state != "ko":
+			n += 1
+	return n
+
+
+func release_mission_foes() -> void:
+	for a in actors:
+		a.mission = false
+
+
+func spawn_mission_item(p: Vector2, _nm: String) -> Dictionary:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _item_mesh
+	mi.material_override = world.obj_mat
+	mi.position = Vector3(p.x, 0.02, p.y)
+	add_child(mi)
+	return {"pos": p, "node": mi}
+
+
+func spawn_prop(p: Vector2, nm: String) -> Dictionary:
+	var mb := MeshBuilder.new()
+	match nm:
+		"głośnik":
+			mb.box(Vector3(0, 0.24, 0), Vector3(0.24, 0.48, 0.22), Color("#1c1d20"))
+			mb.cylinder_y(Vector3(0, 0.485, 0), 0.08, 0.01, Color("#8a8d92"), 0.0, 10)
+			mb.box(Vector3(0, 0.3, 0.115), Vector3(0.16, 0.16, 0.01), Color("#e8651f"))
+		"mikrofalówka":
+			mb.box(Vector3(0, 0.12, 0), Vector3(0.36, 0.24, 0.26), Color("#e8e8e4"))
+			mb.box(Vector3(-0.04, 0.12, 0.132), Vector3(0.22, 0.16, 0.01), Color(0.9, 0.8, 0.4, 0.5))
+		"plastikowy flaming":
+			mb.cylinder_y(Vector3(0, 0.12, 0), 0.01, 0.24, Color("#8a8d92"), 0.0, 5)
+			mb.sphere(Vector3(0, 0.28, 0), Vector3(0.08, 0.07, 0.13), Color("#f08ab0"), 0.0, 8, 5)
+			mb.box(Vector3(0, 0.40, -0.12), Vector3(0.025, 0.2, 0.025), Color("#f08ab0"))
+			mb.box(Vector3(0, 0.50, -0.15), Vector3(0.04, 0.04, 0.09), Color("#f08ab0"))
+		"pryzma kruszywa":
+			mb.frustum(0.0, 0.34, [-0.4, 0.4, -0.4, 0.4], [-0.06, 0.06, -0.06, 0.06], Color("#8f8a80"), Color("#a8a297"))
+		_:
+			mb.box(Vector3(0, 0.26, 0), Vector3(0.26, 0.52, 0.16), Color("#6f8a78"))
+			mb.box(Vector3(0, 0.34, 0.085), Vector3(0.10, 0.10, 0.01), Color("#f0c400"))
+	mb.cylinder_y(Vector3(0, 0.01, 0), 0.38, 0.006, Color(1.0, 0.35, 0.2, 0.5), 0.0, 14)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mb.to_mesh()
+	mi.material_override = world.obj_mat
+	mi.position = Vector3(p.x, 0.0, p.y)
+	add_child(mi)
+	var d := {"pos": p, "hp": 45.0, "node": mi, "name": nm}
+	props.append(d)
+	return d
+
+
+func remove_prop(p: Dictionary) -> void:
+	if props.has(p):
+		props.erase(p)
+		p["node"].queue_free()
+
+
+func hurt_prop(p: Dictionary, d: float) -> void:
+	if p["hp"] <= 0.0:
+		return
+	p["hp"] -= d
+	fx.spark_burst(p["pos"], 5, 3.0)
+	if p["hp"] <= 0.0:
+		sfx.at("crash", p["pos"], 0.8)
+		fx.smoke_puff(p["pos"], 0.4, 1.4, 1.2)
+		fx.spark_burst(p["pos"], 14, 5.0)
+		crime(3.0, p["pos"])
+		remove_prop(p)
+
+
+## Losowy wolny punkt w pierscieniu wokol gracza. road_ok: czy moze byc na jezdni.
+func _ring(lo: float, hi: float, road_ok := false) -> Vector2:
+	for n in 40:
+		var p := player_pos() + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(lo, hi)
+		if world.blocked(p, 0.2) or (not road_ok and world.is_road_at(p)):
+			continue
+		return p
+	return Vector2.INF
+
+
+# ------------------------------------------------------------------ rezyser: zaludnianie okolicy
+func _director(initial := false) -> void:
+	var pp := player_pos()
+	var town := pp.distance_to(world.place_pos("Rynek")) < 420.0
+	var near: float = world.nearest_place(pp)[1]
+	var urban := town or near < 90.0
+	var view := view_h * 1.05 + 2.0
+	var lo := 4.0 if initial else view
+	var cars := 0
+	var parked := 0
+	var chase := 0
+	for v in vehicles:
+		match v.mode:
+			"traffic":
+				cars += 1
+			"parked", "block":
+				parked += 1
+			"chase":
+				chase += 1
+	var peds := 0
+	for a in actors:
+		if a.fac == "ped":
+			peds += 1
+	var dark := night_cur > 0.6
+	if cars < (9 if dark else 14) - (0 if town else 6):
+		_spawn_traffic(maxf(lo, 6.0), 40.0)
+	if urban and parked < 9:
+		_spawn_parked(lo, 34.0)
+	if urban and peds < (10 if dark else 24) - (0 if town else 14):
+		var p := _ring(lo, 28.0)
+		if p != Vector2.INF:
+			var u: int = world.under_at(p)
+			if u == 1 or u == 2 or u == 3 or (u == 5 and world._near_building(p)):
+				spawn_actor("ped", p)
+	for f in Factions.ORDER:
+		var L: Dictionary = Factions.LIST[f]
+		var d: float = pp.distance_to(hq[f])
+		if d < float(L["turf"]):
+			var n := 0
+			for a in actors:
+				if a.fac == f and not a.mission:
+					n += 1
+			if n < (8 if L["beh"] == "thief" else 6) and rng.randf() < (1.0 if initial else 0.25):
+				var c: Vector2 = hq[f] if rng.randf() < 0.6 else pp
+				var q := c + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.5, 14.0)
+				if (q.distance_to(pp) > lo) and q.distance_to(pp) < 40.0 and not world.blocked(q, 0.2) and not world.is_road_at(q):
+					spawn_actor(f, q)
+			break
+	# sprzatanie daleko od gracza
+	for a in actors.duplicate():
+		var d: float = a.pos.distance_to(pp)
+		if (a.state == "ko" and a.timer <= 0.0) or (d > 46.0 and not a.mission) or d > 110.0:
+			if a.mission and a.state != "ko":
+				a.pos = _free_near(missions.target if missions.target != Vector2.INF else a.home, 4.0)
+				continue
+			actors.erase(a)
+			a.queue_free()
+	for v in vehicles.duplicate():
+		if v == pcar or v.keep:
+			continue
+		var d: float = v.pos.distance_to(pp)
+		if d > (62.0 if v.mode == "chase" else 50.0) or (v.mode == "wreck" and v.idle_t > 25.0 and d > view):
+			remove_vehicle(v)
+
+
+func _pick_body() -> int:
+	var tot := 0
+	for x in CAR_WEIGHTS:
+		tot += x
+	var r := rng.randi() % tot
+	for i in CAR_WEIGHTS.size():
+		r -= CAR_WEIGHTS[i]
+		if r < 0:
+			return i
+	return 1
+
+
+func _spawn_traffic(lo: float, hi: float) -> void:
+	for t in 12:
+		var p := player_pos() + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(lo, hi)
+		var r: Dictionary = world.roads.nearest(p, 7.0)
+		if r.is_empty() or world.roads.ways[r["way"]]["k"] > 5 or (r["p"] as Vector2).distance_to(player_pos()) < lo:
+			continue
+		var ok := true
+		for v in vehicles:
+			if v.pos.distance_to(r["p"]) < 3.0:
+				ok = false
+				break
+		if not ok:
+			continue
+		var body := _pick_body()
+		if world.roads.ways[r["way"]]["k"] >= 3 and world.nearest_place(p)[1] < 200.0 and rng.randf() < 0.14:
+			body = 9
+		var f := ""
+		for q in Factions.ORDER:
+			if rng.randf() < 0.05 and hq[q].distance_to(p) < 160.0:
+				f = q
+				body = Factions.LIST[q]["car"]
+				break
+		var v = spawn_vehicle(body, r["p"], 0.0, "traffic", f)
+		v.start_traffic(r, rng.randf() < 0.5)
+		return
+
+
+func _spawn_parked(lo: float, hi: float) -> void:
+	for t in 8:
+		var p := player_pos() + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(lo, hi)
+		var r: Dictionary = world.roads.nearest(p, 6.0)
+		if r.is_empty():
+			continue
+		var k: int = world.roads.ways[r["way"]]["k"]
+		if k < 3 or k > 6:
+			continue
+		var d: Vector2 = r["dir"]
+		var q: Vector2 = r["p"] + Vector2(-d.y, d.x) * (world.roads.width(r["way"]) * 0.5 + 0.05) * (1.0 if rng.randf() < 0.5 else -1.0)
+		if q.distance_to(player_pos()) < lo:
+			continue
+		var ok := true
+		for c in [q, q + d * 0.7, q - d * 0.7, q + d.orthogonal() * 0.35, q - d.orthogonal() * 0.35]:
+			if world.is_solid_at(c):
+				ok = false
+		for v in vehicles:
+			if v.pos.distance_to(q) < 2.0:
+				ok = false
+		if ok:
+			var body := _pick_body()
+			if body >= 7:
+				body = 1
+			spawn_vehicle(body, q, d.angle() + (PI if rng.randf() < 0.5 else 0.0), "parked")
+			return
+
+
+# ------------------------------------------------------------------ sluzby
+func _law(dt: float) -> void:
+	var lv := heat_level()
+	spotted = false
+	var pp := player_pos()
+	for a in actors:
+		if a.is_law() and a.state != "ko" and a.pos.distance_squared_to(pp) < 200.0 and world.los(a.pos, pp):
+			spotted = true
+			break
+	if not spotted:
+		for v in vehicles:
+			if v.mode == "chase" and Factions.LAW.has(v.fac) and v.pos.distance_squared_to(pp) < 260.0:
+				spotted = true
+				break
+	if spotted:
+		unseen = 0.0
+	else:
+		unseen += dt
+	if unseen > 6.0:
+		heat = maxf(0.0, heat - dt * (3.6 + maxf(0.0, unseen - 14.0) * 0.4))
+	elif heat < HEAT_STEPS[0]:
+		heat = maxf(0.0, heat - dt * 0.5)
+	if lv == 0:
+		for v in vehicles:
+			if v.mode == "chase" and Factions.LAW.has(v.fac):
+				v.mode = "traffic"
+				v.siren = false
+				var r: Dictionary = world.roads.nearest(v.pos, 12.0)
+				if r.is_empty():
+					v.mode = "parked"
+				else:
+					var pos0: Vector2 = v.pos
+					var a0: float = v.ang
+					v.start_traffic(r, (r["dir"] as Vector2).dot(v.dir) > 0.0)
+					v.pos = pos0
+					v.ang = a0
+		arrest = 0.0
+		return
+	_law_t -= dt
+	if _law_t <= 0.0:
+		_law_t = [9.0, 8.0, 6.0, 5.0, 4.5, 4.0][lv]
+		var n := 0
+		for v in vehicles:
+			if (v.mode == "chase" or v.mode == "block") and Factions.LAW.has(v.fac):
+				n += 1
+		if n < [0, 1, 2, 4, 5, 5][lv]:
+			var f: String = [["straz"], ["straz"], ["policja", "policja", "straz"], ["policja"], ["policja", "prewencja"], ["prewencja", "wor", "policja"]][lv].pick_random()
+			if lv >= 3 and pcar != null and pcar.vel.length() > 3.0 and rng.randf() < 0.4:
+				_roadblock(f)
+			else:
+				_spawn_chaser(f)
+	# zatrzymanie
+	var held := false
+	if pcar == null:
+		for a in actors:
+			if a.is_law() and a.state != "ko" and a.stun <= 0.0 and a.stone <= 0.0 and a.pos.distance_to(player.pos) < 0.5:
+				held = true
+				break
+	arrest = arrest + dt if held else maxf(0.0, arrest - dt * 1.5)
+	if arrest > 1.5:
+		_down("dolek")
+
+
+func _spawn_chaser(f: String) -> void:
+	for t in 30:
+		var p := player_pos() + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(22.0, 40.0)
+		var r: Dictionary = world.roads.nearest(p, 8.0)
+		if r.is_empty() or (r["p"] as Vector2).distance_to(player_pos()) < 18.0 or world.roads.ways[r["way"]]["k"] > 5:
+			continue
+		var dr: Vector2 = r["dir"]
+		var fwd := dr.dot(player_pos() - r["p"]) > 0.0
+		var v = spawn_vehicle(Factions.info(f)["car"], r["p"], (dr if fwd else -dr).angle(), "chase", f)
+		v.siren = Factions.LAW.has(f)
+		v.crew = 3 if f == "prewencja" else 2
+		v.vel = v.dir * 4.0
+		return
+
+
+func _roadblock(f: String) -> void:
+	var ahead: Vector2 = pcar.pos + pcar.vel.normalized() * rng.randf_range(24.0, 32.0)
+	var r: Dictionary = world.roads.nearest(ahead, 9.0)
+	if r.is_empty() or world.roads.ways[r["way"]]["k"] > 4:
+		_spawn_chaser(f)
+		return
+	var d: Vector2 = r["dir"]
+	var n := Vector2(-d.y, d.x)
+	for s in [-1.0, 1.0]:
+		var q: Vector2 = r["p"] + n * s * 0.55
+		if world.is_solid_at(q):
+			continue
+		var v = spawn_vehicle(Factions.info(f)["car"], q, n.angle() + s * 0.25, "block", f)
+		v.siren = true
+		spawn_actor(f, _free_near(q - d * s * 0.8, 0.8))
+
+
+## Zaloga wysiada z wozu poscigowego.
+func disembark(v) -> void:
+	v.mode = "parked"
+	v.vel = Vector2.ZERO
+	for i in v.crew:
+		var a = spawn_actor(v.fac, _free_near(v.pos + v.perp() * (0.45 if i % 2 == 0 else -0.45), 0.6))
+		a.angry = 30.0
+		if missions.active() and v.keep:
+			a.mission = true
+	v.crew = 0
+
+
+## Kierowca ucieka z plonacego auta.
+func bail_out(v) -> void:
+	var was: String = v.mode
+	if was == "chase":
+		disembark(v)
+	elif was == "traffic":
+		v.mode = "parked"
+		var a = spawn_actor("ped" if v.fac == "" else v.fac, _free_near(v.pos + v.perp() * 0.5, 0.6))
+		a.alarm(v.pos, 2.0)
+
+
+func on_vehicle_exploded(v) -> void:
+	stats["boom"] += 1
+	combat.blast(v.pos, 2.0, 70.0, null)
+	if v == pcar:
+		_leave_car()
+		hurt_player(75.0, v.pos, null)
+	if state == "play":
+		crime(5.0, v.pos)
+
+
+# ------------------------------------------------------------------ gracz
+func hurt_player(d: float, from: Vector2, _by) -> void:
+	if state != "play":
+		return
+	if pcar != null:
+		pcar.damage(d * 0.8, null)
+		return
+	var ab := minf(player.armor, d * 0.7)
+	player.armor -= ab
+	player.hp -= d - ab
+	player.hit_by(from, 0.0, minf(d * 0.004, 0.2))
+	shake = maxf(shake, clampf(d * 0.012, 0.05, 0.4))
+	hud.hurt_flash()
+	if player.hp <= 0.0:
+		_down("sor")
+
+
+func _down(kind: String) -> void:
+	if state != "play":
+		return
+	state = "down"
+	down_kind = kind
+	down_t = 4.2
+	sfx.play("down")
+	if missions.active():
+		missions.fail("Zlecenie przepadło")
+	if pcar != null:
+		pcar.mode = "parked"
+		_leave_car()
+	player.ch.rotation.x = -PI * 0.5 if kind == "sor" else 0.0
+	player.ch.position.y = 0.07 if kind == "sor" else 0.0
+
+
+func _revive() -> void:
+	player.ch.rotation.x = 0.0
+	player.ch.position.y = 0.0
+	var poi: Dictionary = world.meta["poi"]
+	var k := "szpital" if down_kind == "sor" else "komenda"
+	var fee := minf(cash, 120.0 if down_kind == "sor" else maxf(150.0, cash * 0.12))
+	cash -= fee
+	if down_kind == "dolek":
+		player.ammo = {"piesci": -1}
+		player.weapon = "piesci"
+	player.pos = world.roadside(Vector2(poi[k][0], poi[k][1]), 0.8)
+	player.hp = 100.0
+	player.stun = 0.0
+	player.foam = 0.0
+	player._sync()
+	heat = 0.0
+	arrest = 0.0
+	_teleport_cleanup()
+	state = "play"
+	save_game()
+
+
+func _teleport_cleanup() -> void:
+	for a in actors:
+		a.queue_free()
+	actors.clear()
+	for v in vehicles.duplicate():
+		if not v.keep:
+			remove_vehicle(v)
+	combat.clear()
+	cam_pos = player.pos
+	world.build_all_near(player.pos)
+	flow.start(player.pos)
+	flow.step(100000, player.pos)
+	for i in 60:
+		_director(true)
+
+
+func near_vehicle():
 	var best = null
-	var bd := max_d
-	for z in zones:
-		var d := p.distance_to((z["rect"] as Rect2).get_center())
+	var bd := 0.75
+	for v in vehicles:
+		if v.mode == "wreck" or v.burn > 0.0:
+			continue
+		var rel: Vector2 = player.pos - v.pos
+		var dx := maxf(0.0, absf(rel.dot(v.dir)) - v.length * 0.5)
+		var dy := maxf(0.0, absf(rel.dot(v.perp())) - v.width * 0.5)
+		var d := Vector2(dx, dy).length()
 		if d < bd:
 			bd = d
-			best = z
+			best = v
 	return best
 
 
-# ------------------------------------------------------------------ rozgrywka
-func start_game() -> void:
-	if state == "play":
+func enter_vehicle(v) -> void:
+	var was: String = v.mode
+	if v.vel.length() > 5.5:
+		add_float("Za szybko jedzie!", player.pos, Color("#ffd2a0"))
 		return
-	for e in enemies:
-		e.queue_free()
-	enemies.clear()
-	for c in coins:
-		c["node"].queue_free()
-	coins.clear()
-	for b in bags:
-		b["node"].queue_free()
-	bags.clear()
-	for p in projectiles:
-		p.queue_free()
-	projectiles.clear()
-	floats.clear()
-	time = 0.0
-	debt = Balance.DEBT_START
-	spent = 0.0
-	wave_idx = 0
-	end_msg = ""
-	banner = ""
-	banner_t = 0.0
-	district = ""
-	district_t = 0.0
-	player.stamina = 1.0
-	player.stun = 0.0
-	player.ammo = 6
-	player.gun_ammo = Balance.GUN_START_AMMO
-	player.weapon = "rzut"
-	_next_item = rng.randi() % items.size()
-	var s: Vector2 = world.find_start(START_TILE)
-	if _autoplay <= 0.0 and player.pos.distance_to(s) > 60.0:
-		player.pos = s
-	flow.start(player.pos)
-	for i in 14:
-		_spawn_coin()
-	for i in 4:
-		_spawn_bag()
-	state = "play"
+	match was:
+		"traffic":
+			var a = spawn_actor("ped" if v.fac == "" else v.fac, _free_near(v.pos - v.perp() * 0.5, 0.5))
+			if v.fac != "":
+				a.angry = 20.0
+				add_rep(v.fac, -6.0)
+			elif rng.randf() < 0.25:
+				a.speak("Oddawaj furę!", 2.5)
+				a.alarm(v.pos, 0.3)
+			else:
+				a.alarm(player.pos, 1.5)
+				a.speak(["Moje auto!", "Złodziej!", "Kredyt mam na to!"][rng.randi() % 3], 2.5)
+			crime(6.0, v.pos)
+			stats["stolen"] += 1
+		"chase", "block":
+			if v.crew > 0 and was == "chase":
+				disembark(v)
+			crime(16.0, v.pos)
+			stats["stolen"] += 1
+		"flee":
+			return
+		"parked":
+			if not v.keep:
+				crime(2.5, v.pos)
+				stats["stolen"] += 1
+				if rng.randf() < 0.3:
+					sfx.at("horn", v.pos, 0.7)
+	v.mode = "player"
+	v.siren = false
+	v.stall = 0.0
+	pcar = v
+	player.visible = false
+	sfx.play("door")
+	sfx.engine(true)
+	hud.car_name(v.car_name)
 
 
-## Przelacza pore doby: dzien -> zmierzch -> noc -> dzien.
-func toggle_night() -> void:
-	if night_target < 0.25:
-		night_target = NIGHT_DUSK
-	elif night_target < 0.75:
-		night_target = 1.0
+func _leave_car() -> void:
+	var v = pcar
+	pcar = null
+	player.visible = true
+	sfx.engine(false)
+	var out: Vector2 = v.pos
+	for o in [-v.perp() * (v.width * 0.5 + 0.2), v.perp() * (v.width * 0.5 + 0.2), v.dir * (v.length * 0.5 + 0.2), -v.dir * (v.length * 0.5 + 0.2)]:
+		if not world.blocked(v.pos + o, player.RADIUS):
+			out = v.pos + o
+			break
+	player.pos = out
+	player.facing = v.dir
+	player._sync()
+	if v.mode == "player":
+		v.mode = "parked"
+
+
+func use() -> void:
+	if state != "play":
+		return
+	if pcar != null:
+		var g := near_spot(1.6)
+		if not g.is_empty() and g["kind"] == "garage" and pcar.vel.length() < 2.5 and (heat > 0.0 or pcar.hp < pcar.hp_max * 0.95):
+			_garage()
+			return
+		if pcar.vel.length() > 6.0:
+			player.pos = pcar.pos
+			_leave_car()
+			player.stun = 0.8
+			hurt_player(12.0, player.pos - player.facing, null)
+		else:
+			_leave_car()
+			sfx.play("door")
+		return
+	var s := near_spot(0.95)
+	if not s.is_empty() and s["kind"] != "garage":
+		_interact(s)
+		return
+	var v = near_vehicle()
+	if v != null:
+		enter_vehicle(v)
+
+
+func near_spot(r: float) -> Dictionary:
+	var p := player_pos()
+	for s in spots:
+		if absf(s["pos"].x - p.x) < r and p.distance_to(s["pos"]) < r:
+			return s
+	return {}
+
+
+func _garage() -> void:
+	if cash < GARAGE_COST:
+		hud.message("Warsztat: brakuje gotówki. Malowanie i blacharka kosztują %d zł." % GARAGE_COST)
+		return
+	cash -= GARAGE_COST
+	pcar.hp = pcar.hp_max
+	pcar.burn = 0.0
+	pcar.foam = 0.0
+	pcar.vel = Vector2.ZERO
+	var m: Dictionary = Models.car(pcar.body, rng, Color.html(Models.CAR_COLORS[rng.randi() % Models.CAR_COLORS.size()]) if pcar.body < 10 else Color(0, 0, 0, 0))
+	pcar.mesh_i.mesh = m["mesh"]
+	heat = 0.0
+	fade = 1.0
+	sfx.play("spray")
+	hud.message("Nowy lakier, nowe życie. Służby szukają już innego auta.")
+
+
+func _interact(s: Dictionary) -> void:
+	match s["kind"]:
+		"board":
+			var f: String = s["fac"]
+			if missions.active():
+				hud.message("Masz już zlecenie: „%s”. Skończ je albo porzuć (klawisz K)." % missions.cur["title"])
+				return
+			var m: Dictionary = missions.offer(f)
+			var need: int = missions.need(m["tier"])
+			if rep_of(f) < need:
+				hud.message("%s: „%s” dopiero przy szacunie %d. Masz %d. %s" % [Factions.LIST[f]["name"], m["title"], need, int(rep_of(f)),
+					"Zaszkodź ich wrogom albo wykonuj zlecenia." if rep_of(f) > -15 else "Najpierw przestań ich denerwować."])
+				sfx.play("deny")
+				return
+			missions.start(m)
+		"kasa":
+			if debt <= 0.0:
+				if not missions.done.has("fin") and _allies() >= 3 and not missions.active():
+					missions.start(missions.LIST.back())
+				else:
+					hud.message("Dług spłacony. Naczelnik Odsetka podobno źle sypia%s." % ("" if _allies() >= 3 else ". Zdobądź 50 szacunu u trzech frakcji i wróć tu"))
+				return
+			var pay := minf(cash, debt)
+			if pay < 1.0:
+				hud.message("Kasa przyjmuje tylko pieniądze. Zostało %s zł długu." % hud.fmt(debt))
+				sfx.play("deny")
+				return
+			cash -= pay
+			debt -= pay
+			sfx.play("cash")
+			hud.message("Wpłacono %s zł. Zostało %s zł." % [hud.fmt(pay), hud.fmt(debt)] if debt > 0.5 else "Dług spłacony! Windykacja zostaje z niczym.")
+			if debt <= 0.5:
+				debt = 0.0
+			save_game()
+		"shop":
+			state = "shop"
+		"pks":
+			if heat_level() > 0:
+				hud.message("Kierowca PKS nie zabiera ludzi, za którymi jadą służby.")
+			else:
+				hud.map_mode = "pks"
+				state = "map"
+
+
+func _allies() -> int:
+	var n := 0
+	for f in rep:
+		if rep[f] >= 50.0:
+			n += 1
+	return n
+
+
+func buy(id: String) -> void:
+	var cost := 0
+	if id == "apteczka":
+		cost = 60
+	elif id == "kamizelka":
+		cost = 200
 	else:
-		night_target = 0.0
-
-
-## Nazwa nastepnej pory doby (do przycisku).
-func next_time_of_day_name() -> String:
-	if night_target < 0.25:
-		return "Zmierzch"
-	elif night_target < 0.75:
-		return "Noc"
-	return "Dzień"
-
-
-func next_item_name() -> String:
-	if player != null and player.weapon == "pistolet":
-		return Balance.GUN_NAME
-	return items[_next_item]["name"]
-
-
-## Amunicja aktualnej broni (do HUD).
-func weapon_ammo() -> int:
-	return player.gun_ammo if player.weapon == "pistolet" else player.ammo
-
-
-func add_float(text: String, p: Vector2, col: Color, ttl := 1.6) -> void:
-	floats.append({"text": text, "pos": p, "col": col, "t": ttl, "ttl": ttl, "rise": 0.0})
-
-
-## Sprawdza, czy gracz wszedl w obszar nazwanej dzielnicy (LABELS); przy wejsciu pokazuje zolty baner.
-func _update_district(dt: float) -> void:
-	district_t -= dt
-	var best := ""
-	var bd := DISTRICT_RADIUS
-	for L in LABELS:
-		var d: float = player.pos.distance_to(Vector2(L[1] + 0.5, L[2] + 0.5))
-		if d < bd:
-			bd = d
-			best = L[0]
-	if best != district:
-		district = best
-		if best != "":
-			district_t = DISTRICT_SHOW
-
-
-func banner_show(t: String) -> void:
-	banner = t
-	banner_t = 3.2
-
-
-func _ring_point(min_d: float, max_d: float, pred: Callable, tries := 120) -> Variant:
-	for n in tries:
-		var a := rng.randf() * TAU
-		var p: Vector2 = player.pos + Vector2.from_angle(a) * rng.randf_range(min_d, max_d)
-		if world.blocked(p, 0.3 * ScaleCfg.PEOPLE):
-			continue
-		if pred.is_valid() and not pred.call(p):
-			continue
-		return p
-	return null
-
-
-func _spawn_enemy(kind: String, quiet := false) -> void:
-	var p = _ring_point(16.0, 26.0, func(q: Vector2) -> bool: return flow.dist_at(q) >= 0)
-	if p == null:
-		p = _ring_point(16.0, 26.0, Callable())
-	if p == null:
+		cost = Weapons.LIST[id]["cost"]
+	if cash < cost:
+		sfx.play("deny")
 		return
-	var e = EnemyScript.new()
-	add_child(e)
-	e.setup(self, kind, p, rng)
-	enemies.append(e)
-	if not quiet:
-		banner_show("Nowy wierzyciel: " + e.label)
+	cash -= cost
+	sfx.play("cash")
+	if id == "apteczka":
+		player.hp = 100.0
+	elif id == "kamizelka":
+		player.armor = 100.0
+	else:
+		give(id, 1.0)
 
 
-func relocate_enemy(e) -> void:
-	var p = _ring_point(18.0, 28.0, func(q: Vector2) -> bool: return flow.dist_at(q) >= 0)
-	if p != null:
-		e.pos = p
+func give(id: String, k := 1.0) -> void:
+	player.ammo[id] = int(player.ammo.get(id, 0) + ceil(Weapons.LIST[id]["box"] * k))
 
 
-func _spawn_npc(near := false) -> void:
-	var lo := 6.0 if near else 22.0
-	var p = _ring_point(lo, 34.0, func(q: Vector2) -> bool:
-		var u: int = world.under_at(q)
-		return (u == 1 or u == 2 or u == 3 or u == 5 or u == 11) and not world.is_road_at(q))
-	if p == null:
+func pks_to(p: Vector2, nm: String) -> void:
+	if cash < PKS_COST:
+		hud.message("Bilet kosztuje %d zł." % PKS_COST)
+		sfx.play("deny")
 		return
-	var n = NpcScript.new()
-	add_child(n)
-	n.setup(self, p, rng)
-	npcs.append(n)
+	cash -= PKS_COST
+	player.pos = _free_near(world.roadside(p, 0.9), 0.6)
+	player._sync()
+	fade = 1.0
+	clock = fposmod(clock + 0.03, 1.0)
+	_teleport_cleanup()
+	state = "play"
+	sfx.play("bus")
+	hud.message("PKS: %s. Bilet %d zł, kierowca nie wydaje reszty." % [nm, PKS_COST])
 
 
-func _spawn_car(near := false) -> void:
-	var lo := 8.0 if near else 24.0
-	for tries in 80:
-		var a := rng.randf() * TAU
-		var p: Vector2 = player.pos + Vector2.from_angle(a) * rng.randf_range(lo, 38.0)
-		var tile := Vector2i(floori(p.x), floori(p.y))
-		if not world.is_road_tile(tile.x, tile.y):
-			continue
-		var dirs := []
-		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			if world.is_road_tile(tile.x + d.x, tile.y + d.y) and world.is_road_tile(tile.x + d.x * 2, tile.y + d.y * 2):
-				dirs.append(d)
-		if dirs.is_empty():
-			continue
-		var tooclose := false
-		for o in cars:
-			if o.pos.distance_to(Vector2(tile.x + 0.5, tile.y + 0.5)) < 3.0:
-				tooclose = true
-				break
-		if tooclose:
-			continue
-		var total := 0
-		for w in CAR_WEIGHTS:
-			total += w
-		var r := rng.randi() % total
-		var bt := 0
-		for i in CAR_WEIGHTS.size():
-			r -= CAR_WEIGHTS[i]
-			if r < 0:
-				bt = i
-				break
-		var c = CarScript.new()
-		add_child(c)
-		c.setup(self, tile, dirs[rng.randi() % dirs.size()], bt, rng, world.obj_mat)
-		cars.append(c)
+## Atak. held = przycisk trzymany (bronie ciagle).
+func attack() -> void:
+	if state != "play" or player.stun > 0.0:
 		return
-
-
-func respawn_car(c) -> void:
-	cars.erase(c)
-	c.queue_free()
-
-
-func _spawn_coin() -> void:
-	var p = _ring_point(4.0, 24.0, func(q: Vector2) -> bool: return flow.dist_at(q) >= 0 and not world.is_road_at(q))
-	if p == null:
+	var wid: String = player.weapon
+	if player.cd > 0.0:
 		return
-	var mi := MeshInstance3D.new()
-	mi.mesh = _coin_mesh
-	mi.material_override = world.obj_mat
-	mi.scale = Vector3.ONE * 1.3 * ScaleCfg.PEOPLE
-	add_child(mi)
-	coins.append({"pos": p, "node": mi, "ph": rng.randf() * 6.0})
-
-
-func _spawn_bag() -> void:
-	var p = _ring_point(6.0, 26.0, func(q: Vector2) -> bool: return flow.dist_at(q) >= 0)
-	if p == null:
+	var w: Dictionary = Weapons.LIST[wid]
+	if pcar != null and not (w["kind"] in ["hitscan", "sticky", "rocket", "chain", "homing", "foam", "jar", "throw", "shout"]):
 		return
-	var mi := MeshInstance3D.new()
-	mi.mesh = _bag_mesh
-	mi.material_override = world.obj_mat
-	mi.scale = Vector3.ONE * 1.4 * ScaleCfg.PEOPLE
-	add_child(mi)
-	bags.append({"pos": p, "node": mi})
+	if player.ammo.get(wid, 0) == 0:
+		player.cd = 0.3
+		sfx.play("deny")
+		next_weapon(1)
+		return
+	player.cd = w["cd"] * (1.25 if pcar != null else 1.0)
+	var from := player_pos()
+	var dir: Vector2 = player.facing if pcar == null else pcar.dir
+	if mouse_fire and not touch:
+		dir = (_mouse_world() - from).normalized()
+		aim_dir = combat.assist(from, dir, w["range"]) if dir.length() > 0.5 else player.facing
+		if aim_dir.dot(dir) < 0.95:
+			aim_dir = dir
+	else:
+		aim_dir = combat.assist(from, dir, w["range"])
+		if pcar != null and aim_dir == dir:
+			for a in actors:
+				if a.state != "ko" and a.hostile() and a.pos.distance_to(from) < w["range"]:
+					aim_dir = (a.pos - from).normalized()
+					break
+	if pcar == null:
+		player.facing = aim_dir
+	else:
+		from += aim_dir * (pcar.length * 0.5 + 0.1)
+	if combat.fire(player, wid, from, aim_dir) and player.ammo[wid] > 0:
+		player.ammo[wid] -= 1
+	stats["shots"] += 1
+	if wid in Weapons.LOUD:
+		for a in actors:
+			if a.fac == "ped" and a.pos.distance_to(from) < 8.0:
+				a.alarm(from, 1.0)
+			elif a.fac == "pss" and a.pos.distance_to(from) < 9.0 and rng.randf() < 0.05:
+				add_rep("pss", -1.0, false)
+				a.speak("CISZEJ!!!", 1.5)
+		crime(0.45, from)
 
 
-func _populate_initial() -> void:
-	for i in 34:
-		_spawn_npc(true)
-	for i in 12:
-		_spawn_car(true)
+func next_weapon(step: int) -> void:
+	var own := []
+	for id in Weapons.ORDER:
+		if player.ammo.has(id) and player.ammo[id] != 0:
+			own.append(id)
+	if own.is_empty():
+		own = ["piesci"]
+	var i := own.find(player.weapon)
+	player.weapon = own[posmod(i + step, own.size())]
+	sfx.play("click")
+	hud.weapon_flash()
 
 
 # ------------------------------------------------------------------ zdarzenia
-func on_enemy_touch(e) -> void:
-	var fine := Balance.touch_fine(e.d["fine"])
-	debt += fine
-	shake = 0.25
-	stats["touches"] += 1
-	player.hit_by(e.pos, 0.7, 0.35)
-	add_float("Wezwanie do zapłaty! +%s zł" % hud._fmt(fine), player.pos, Color("#ff6b5e"))
-	for n in npcs:
-		if n.pos.distance_to(player.pos) < 5.0:
-			n.alarm(e.pos, 0.6)
+func rouse(f: String, at: Vector2) -> void:
+	add_rep(f, -1.2, false)
+	for a in actors:
+		if a.fac == f and a.state != "ko" and a.pos.distance_to(at) < 7.0:
+			a.angry = maxf(a.angry, 10.0)
 
 
-## Przycisk ataku: rzut albo strzal, zaleznie od wybranej broni.
-func player_attack() -> void:
-	if player.weapon == "pistolet":
-		player_shoot()
+func on_ko(a, by) -> void:
+	missions.on_ko(a)
+	sfx.at("ko", a.pos, 0.7)
+	if a.loot > 0.0:
+		_drop(a.pos + Vector2(rng.randf_range(-0.2, 0.2), 0.15), "cash", a.loot)
+	if rng.randf() < 0.16 and a.weapon != "" and Weapons.ORDER.has(a.weapon) and a.weapon != "piesci":
+		_drop(a.pos + Vector2(0.25, -0.1), a.weapon, 0.4)
+	if by != player:
+		return
+	stats["ko"] += 1
+	if a.fac == "ped":
+		crime(8.0, a.pos)
+	elif a.is_law():
+		crime(12.0, a.pos)
+	elif Factions.LIST.has(a.fac):
+		if a.fac != "windyk":
+			add_rep(a.fac, -3.0, false)
+			for f in Factions.ORDER:
+				if (Factions.LIST[f]["foes"] as Array).has(a.fac):
+					add_rep(f, 1.5, false)
+		crime(1.5, a.pos)
+
+
+func on_debt_touch(a) -> void:
+	var take := minf(cash, 80.0 + debt * 0.015)
+	if take > 1.0:
+		cash -= take
+		debt = maxf(0.0, debt - take * 0.5)
+		add_float("Zajęcie gotówki: −%d zł" % int(take), player.pos, Color("#ff8a6e"), 2.0)
 	else:
-		player_throw()
+		debt = minf(DEBT_MAX, debt + 180.0)
+		add_float("Opłata za wezwanie: +180 zł długu", player.pos, Color("#ff8a6e"), 2.0)
+	hurt_player(6.0, a.pos, a)
+	a.state = "flee"
+	a.timer = 3.5
 
 
-## Przelacza bron: przedmioty <-> pistolet.
-func switch_weapon() -> void:
-	if state != "play":
-		return
-	player.weapon = "pistolet" if player.weapon == "rzut" else "rzut"
-	add_float("Broń: " + next_item_name(), player.pos, Color("#ffe9a8"), 1.0)
+func on_theft(a) -> void:
+	var take := minf(cash, rng.randf_range(20.0, 70.0))
+	hurt_player(4.0, a.pos, a)
+	if take >= 1.0:
+		cash -= take
+		a.loot += take * 1.2
+		add_float("Krasnal zabrał %d zł!" % int(take), player.pos, Color("#ff8a6e"), 1.6)
+	a.state = "flee"
+	a.timer = 5.0
+	a.angry = 0.0
 
 
-## Strzal z pistoletu: natychmiastowy (bez lotu), z autocelowaniem w najblizszego wierzyciela w zasiegu i widoku.
-func player_shoot() -> void:
-	if state != "play" or player.gun_cd > 0.0:
-		return
-	if player.gun_ammo <= 0:
-		player.gun_cd = 0.4
-		add_float("Brak naboi! Zbierz torbę.", player.pos, Color("#ffd2a0"))
-		return
-	player.gun_ammo -= 1
-	player.gun_cd = Balance.GUN_COOLDOWN
-	stats["shots"] += 1
-	var aim: Vector2 = player.facing
-	var bd := Balance.GUN_RANGE
-	for e in enemies:
-		var off: Vector2 = e.pos - player.pos
-		var d := off.length()
-		if d < bd and d > 0.01 and (off.normalized().dot(player.facing) > 0.2 or d < 3.0) and world.los(player.pos, e.pos):
-			bd = d
-			aim = off.normalized()
-	player.facing = aim
-	var a: Vector2 = player.pos + aim * 0.15
-	var hit_pos: Vector2 = player.pos + aim * Balance.GUN_RANGE
-	var kind := ""
-	var target = null
-	var steps := int(Balance.GUN_RANGE / 0.08)
-	for k in range(1, steps + 1):
-		var q: Vector2 = player.pos + aim * (k * 0.08)
-		if world.is_solid_at(q) and world.class_at(q) >= 12:
-			hit_pos = q
-			kind = "wall"
-			break
-		for e in enemies:
-			if q.distance_to(e.pos) < e.radius + 0.06:
-				target = e
-				kind = "enemy"
-				break
-		if target == null:
-			for n in npcs:
-				if q.distance_to(n.pos) < n.radius + 0.04:
-					target = n
-					kind = "npc"
-					break
-		if target == null:
-			for c in cars:
-				if c.overlaps(q, 0.02):
-					target = c
-					kind = "car"
-					break
-		if target != null:
-			hit_pos = q
-			break
-	fx.gunshot(a, hit_pos, "body" if kind == "enemy" or kind == "npc" else kind)
-	shake = maxf(shake, 0.08)
-	for n in npcs:
-		if n.pos.distance_to(player.pos) < Balance.GUN_NOISE_R:
-			n.alarm(player.pos, 1.2)
-	match kind:
-		"enemy":
-			_gun_hit_enemy(target)
-		"npc":
-			target.knock(player.pos)
-			debt += Balance.GUN_NPC_FINE
-			shake = maxf(shake, 0.3)
-			add_float("Strzał w przechodnia! +%s zł" % hud._fmt(Balance.GUN_NPC_FINE), target.pos, Color("#ff6b5e"), 2.2)
-		"car":
-			target.speed = 0.0
-			target.honk_cd = 2.0
-			add_float("Beeep! Moja karoseria!", target.pos, Color("#ffd23a"), 1.2)
+func on_mission_won(m: Dictionary) -> void:
+	stats["missions"] += 1
+	cash += m["pay"]
+	if m["fac"] != "":
+		add_rep(m["fac"], [0, 16, 20, 26][clampi(m["tier"], 0, 3)] if not m.get("again", false) else 7)
+	if m["id"] == "fin":
+		hud.headline("Teczka zamknięta", "Naczelnik Odsetka przeszedł na emeryturę. Maków może spać, przynajmniej do poniedziałku. Dziękujemy za grę! Możesz dalej jeździć.")
+	else:
+		hud.headline("Zlecenie wykonane", "„%s”  ·  +%s zł%s" % [m["title"], hud.fmt(m["pay"]), "  ·  szacun u: " + Factions.LIST[m["fac"]]["name"] if m["fac"] != "" else ""])
+	sfx.play("win")
+	save_game()
 
 
-func _gun_hit_enemy(e) -> void:
-	e.gun_hits += 1
-	stats["hits"] += 1
-	var need: int = Balance.GUN_HITS.get(e.kind, 2)
-	if e.gun_hits >= need:
-		e.gun_hits = 0
-		e.stun = 0.0
-		for i in Balance.GUN_DROP_COINS:
-			_drop_coin(e.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.3, 0.8))
-		fx.smoke_puff(e.pos, 0.3, 1.0, 0.9, Color(0.85, 0.85, 0.82, 0.5), 0.2)
-		add_float("%s ucieka z okolicy!" % e.label, e.pos, Color("#9be58a"), 2.0)
-		relocate_enemy(e)
-		return
-	e.hit({"name": Balance.GUN_NAME, "stun": Balance.GUN_STUN, "text": "Strzelają! Ratunku!"}, player.pos)
-	var d: Vector2 = (e.pos - player.pos).normalized()
-	var np: Vector2 = e.pos + d * (Balance.GUN_PUSH - 0.7)
-	if not world.blocked(np, e.radius):
-		e.pos = np
-	lights.flash(e.pos, Color(1.0, 0.92, 0.6), 3.0, 0.3)
-	add_float("Trafiony! (%d/%d)" % [e.gun_hits, need], e.pos, Color("#9be58a"))
+func on_mission_failed(m: Dictionary, why: String) -> void:
+	if m["fac"] != "":
+		add_rep(m["fac"], -3.0, false)
+	hud.headline("Zlecenie przepadło", "„%s”  ·  %s" % [m["title"], why])
+	sfx.play("fail")
 
 
-func player_throw() -> void:
-	if state != "play":
-		return
-	if player.throw_cd > 0.0:
-		return
-	if player.ammo <= 0:
-		add_float("Brak przedmiotów! Zbierz torbę.", player.pos, Color("#ffd2a0"))
-		return
-	var it: Dictionary = items[_next_item]
-	_next_item = rng.randi() % items.size()
-	player.ammo -= 1
-	player.throw_cd = 0.4
-	var best = null
-	var bd := 11.0 / ScaleCfg.ZOOM * 1.3          # zasieg celowania dopasowany do mniejszego pola widzenia
-	for e in enemies:
-		var off: Vector2 = e.pos - player.pos
-		var d := off.length()
-		if d < bd and (off.normalized().dot(player.facing) > -0.2 or d < 4.5):
-			bd = d
-			best = e
-	var target: Vector2 = player.pos + player.facing * 8.0
-	if best != null:
-		target = best.pos + best.facing * best.speed_now * (bd / 13.0) * 0.8
-	var pr = ProjectileScript.new()
-	add_child(pr)
-	pr.setup(self, player.pos + player.facing * 0.3 * ScaleCfg.PEOPLE, target, it, world.obj_mat)
-	projectiles.append(pr)
-	stats["thrown"] += 1
-
-
-func on_projectile_hit_enemy(e, it: Dictionary, from: Vector2) -> void:
-	if it.get("boom", false):
-		_detonate(e.pos, it)
-		return
-	_apply_enemy_hit(e, it, from)
-
-
-func _apply_enemy_hit(e, it: Dictionary, from: Vector2) -> void:
-	e.hit(it, from)
-	stats["hits"] += 1
-	lights.flash(e.pos, Color(1.0, 0.92, 0.6), 3.0, 0.3)
-	add_float("Trafiony! (%s)" % it["name"], e.pos, Color("#9be58a"))
-	if rng.randf() < 0.35:
-		_drop_coin(e.pos)
-	for n in npcs:
-		if n.pos.distance_to(e.pos) < 4.0:
-			n.alarm(e.pos, 0.5)
-
-
-## Wybuch petardy: efekty, ogluszenie wierzycieli, panika przechodniow, zatrzymanie aut, kara za wlasna petarde.
-func _detonate(p: Vector2, it: Dictionary) -> void:
-	fx.explosion(p, 2.6)
-	for e in enemies:
-		if e.pos.distance_to(p) < 3.2:
-			_apply_enemy_hit(e, it, p)
-	for n in npcs:
-		var d: float = n.pos.distance_to(p)
-		if d < 2.2:
-			n.knock(p)
-		elif d < 5.0:
-			n.alarm(p, 1.0)
-	for c in cars:
-		if c.pos.distance_to(p) < 3.6 and c.speed > 0.8:
-			fx.car_impact(c, c.speed)
-			c.speed = 0.0
-			c.honk_cd = 2.0
-			add_float("Beeep!", c.pos, Color("#ffd23a"), 1.0)
-	if player.pos.distance_to(p) < 1.7:
-		debt += Balance.OWN_BLAST_FINE
-		shake = maxf(shake, 0.7)
-		player.hit_by(p, 1.2, 0.8)
-		add_float("Własna petarda! +%s zł" % hud._fmt(Balance.OWN_BLAST_FINE), player.pos, Color("#ff9d5e"), 2.0)
-
-
-func _drop_coin(p: Vector2) -> void:
+func _drop(p: Vector2, kind: String, amount: float, ttl := 40.0) -> void:
+	if pickups.size() > 40:
+		pickups[0]["node"].queue_free()
+		pickups.pop_front()
 	var mi := MeshInstance3D.new()
-	mi.mesh = _coin_mesh
+	mi.mesh = _coin_mesh if kind == "cash" else _crate_mesh
 	mi.material_override = world.obj_mat
-	mi.scale = Vector3.ONE * 1.3 * ScaleCfg.PEOPLE
+	mi.scale = Vector3.ONE * (0.6 if kind == "cash" else 1.0)
 	add_child(mi)
-	coins.append({"pos": p, "node": mi, "ph": rng.randf() * 6.0})
+	pickups.append({"pos": p, "kind": kind, "n": amount, "t": ttl, "node": mi})
 
 
-func on_projectile_hit_npc(n, it: Dictionary, from: Vector2) -> void:
-	if it.get("boom", false):
-		_detonate(n.pos, it)
+func _update_pickups(dt: float) -> void:
+	_crate_t -= dt
+	if _crate_t <= 0.0:
+		_crate_t = 3.0
+		var n := 0
+		for q in pickups:
+			if q["t"] > 900.0:
+				n += 1
+				if (q["pos"] as Vector2).distance_to(player_pos()) > 60.0:
+					q["t"] = 0.0
+		if n < 5 and world.nearest_place(player_pos())[1] < 320.0:
+			var p := _ring(9.0, 34.0)
+			if p != Vector2.INF and world.under_at(p) != 4 and world.under_at(p) != 6:
+				var k: String = Weapons.ORDER[1 + rng.randi() % (Weapons.ORDER.size() - 1)]
+				if rng.randf() < 0.28:
+					k = "apteczka" if rng.randf() < 0.65 else "kamizelka"
+				_drop(p, k, 0.6, 9999.0)
+	var pp := player_pos()
+	var reach := 0.42 if pcar == null else 0.75
+	for i in range(pickups.size() - 1, -1, -1):
+		var q: Dictionary = pickups[i]
+		q["t"] -= dt
+		var p: Vector2 = q["pos"]
+		var nd: Node3D = q["node"]
+		nd.position = Vector3(p.x, 0.12 + sin(time * 4.0 + p.x) * 0.03 if q["kind"] == "cash" else 0.0, p.y)
+		nd.rotation.y += dt * (3.0 if q["kind"] == "cash" else 0.8)
+		var gone: bool = q["t"] <= 0.0
+		if not gone and p.distance_to(pp) < reach and (pcar == null or q["kind"] == "cash"):
+			gone = true
+			match q["kind"]:
+				"cash":
+					earn(int(q["n"]), p)
+					sfx.play("coin")
+				"apteczka":
+					player.hp = minf(100.0, player.hp + 60.0)
+					add_float("Oscypek regeneracyjny", p, Color("#ff9a9a"))
+					sfx.play("pick")
+				"kamizelka":
+					player.armor = 100.0
+					add_float("Kamizelka odblaskowa", p, Color("#9ad0ff"))
+					sfx.play("pick")
+				_:
+					var first: bool = not player.ammo.has(q["kind"])
+					give(q["kind"], q["n"])
+					add_float(Weapons.LIST[q["kind"]]["name"], p, Color("#ffe066"))
+					if first:
+						player.weapon = q["kind"]
+						hud.message("%s: %s" % [Weapons.LIST[q["kind"]]["name"], Weapons.LIST[q["kind"]]["info"]])
+						hud.weapon_flash()
+					sfx.play("pick")
+		if gone:
+			nd.queue_free()
+			pickups.remove_at(i)
+
+
+# ------------------------------------------------------------------ zderzenia pojazdow
+func _collide(dt: float) -> void:
+	var n := vehicles.size()
+	for i in n:
+		var a = vehicles[i]
+		for j in range(i + 1, n):
+			var b = vehicles[j]
+			var rr: float = (a.length + b.length) * 0.5
+			if a.pos.distance_squared_to(b.pos) > rr * rr:
+				continue
+			_pair(a, b)
+	for v in vehicles:
+		var sp: float = v.vel.length()
+		if sp < 1.3:
+			continue
+		for a in actors:
+			if a.state == "ko" or not v.overlaps(a.pos, a.radius * 0.7):
+				continue
+			if v.mode == "chase" and a.fac == v.fac:
+				a.push += v.perp() * 0.8
+				continue
+			var by = player if v == pcar or v.thrown > 0.0 else null
+			if sp > 2.6 or v.thrown > 0.0:
+				a.hurt(sp * 7.5, v.pos - v.vel.normalized(), by, minf(sp * 0.28, 2.2))
+				a.stun = maxf(a.stun, 0.8)
+				sfx.at("thud", a.pos, 0.7)
+				v.vel *= 0.93
+				if by != null and a.state == "ko":
+					add_float(["Plask!", "Hop na maskę!", "Pieszy: 0"][rng.randi() % 3], a.pos, Color("#ffd2a0"), 1.0)
+			else:
+				a.push += v.vel * dt * 2.0
+				a.alarm(v.pos, 0.3)
+		if pcar == null and state == "play" and v.overlaps(player.pos, player.RADIUS * 0.7):
+			if sp > 2.4:
+				hurt_player(sp * 4.2, v.pos - v.vel.normalized(), null)
+				player.stun = maxf(player.stun, 0.5)
+				var np: Vector2 = player.pos + v.vel.normalized() * 0.5
+				if not world.blocked(np, player.RADIUS):
+					player.pos = np
+				v.vel *= 0.5
+			else:
+				var o: Vector2 = (player.pos - v.pos).normalized() * 0.04
+				if not world.blocked(player.pos + o, player.RADIUS):
+					player.pos += o
+
+
+func _pair(a, b) -> void:
+	var ra: float = a.width * 0.54
+	var rb: float = b.width * 0.54
+	var best := 0.0
+	var bn := Vector2.ZERO
+	var at := Vector2.ZERO
+	for sa in [-1.0, -0.33, 0.33, 1.0]:
+		var ca: Vector2 = a.pos + a.dir * sa * (a.length * 0.5 - ra)
+		for sb in [-1.0, -0.33, 0.33, 1.0]:
+			var cb: Vector2 = b.pos + b.dir * sb * (b.length * 0.5 - rb)
+			var o := cb - ca
+			var pen: float = ra + rb - o.length()
+			if pen > best:
+				best = pen
+				bn = o.normalized() if o.length() > 0.001 else Vector2.RIGHT
+				at = (ca + cb) * 0.5
+	if best <= 0.0:
 		return
-	n.knock(from)
-	debt += Balance.NPC_THROW_FINE
-	add_float("Rzut w przechodnia! +%s zł" % hud._fmt(Balance.NPC_THROW_FINE), n.pos, Color("#ffb070"))
-
-
-func on_projectile_hit_car(c, it: Dictionary) -> void:
-	if it.get("boom", false):
-		_detonate(c.pos, it)
-		return
-	add_float("Beeep!", c.pos, Color("#ffd23a"), 1.0)
-	c.honk_cd = 2.0
-
-
-func on_projectile_land(p: Vector2, it: Dictionary) -> void:
-	if it.get("boom", false):
-		_detonate(p, it)
-		return
-	for n in npcs:
-		if n.pos.distance_to(p) < 3.5:
-			n.alarm(p, 0.7)
-	if it["name"] == "Butelka":
-		add_float("Brzdęk!", p, Color("#bfe8ff"), 1.0)
+	var ma: float = a.mass()
+	var mb: float = b.mass()
+	var k := mb / (ma + mb)
+	var pa: Vector2 = a.pos - bn * best * k
+	var pb: Vector2 = b.pos + bn * best * (1.0 - k)
+	if not world.is_solid_at(pa):
+		a.pos = pa
+	if not world.is_solid_at(pb):
+		b.pos = pb
+	var rv: float = (a.vel - b.vel).dot(bn)
+	if rv > 0.0:
+		var imp := rv * 1.25 / (1.0 / ma + 1.0 / mb)
+		a.vel -= bn * imp / ma
+		b.vel += bn * imp / mb
+		if rv > 1.8:
+			var who = player if a == pcar or b == pcar or a.thrown > 0.0 or b.thrown > 0.0 else null
+			var dmg := (rv - 1.8) * 4.5
+			a.damage(dmg * k * 1.6 * (2.0 if b.thrown > 0.0 else 1.0), who if a != pcar else null)
+			b.damage(dmg * (1.0 - k) * 1.6 * (2.0 if a.thrown > 0.0 else 1.0), who if b != pcar else null)
+			if at.distance_squared_to(cam_pos) < 700.0:
+				fx.spark_burst(at, 6, 3.5)
+				sfx.at("crash", at, clampf(rv / 9.0, 0.25, 1.0))
+			if a == pcar or b == pcar:
+				shake = maxf(shake, clampf(rv * 0.05, 0.05, 0.4))
 
 
 # ------------------------------------------------------------------ wejscie
-func zoom_by(factor: float) -> void:
-	_fov_target = clampf(_fov_target / factor, ScaleCfg.fov(FOV_MIN), ScaleCfg.fov(FOV_MAX))
+func _mouse_world() -> Vector2:
+	var m := get_viewport().get_mouse_position()
+	var o := cam.project_ray_origin(m)
+	var d := cam.project_ray_normal(m)
+	var q := o + d * (o.y / maxf(-d.y, 0.001))
+	return Vector2(q.x, q.z)
 
 
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMagnifyGesture:
-		zoom_by(ev.factor)
+		zoom = clampf(zoom / ev.factor, 0.6, 1.8)
 		return
-	if ev is InputEventMouseButton and ev.pressed and (ev.button_index == MOUSE_BUTTON_WHEEL_UP or ev.button_index == MOUSE_BUTTON_WHEEL_DOWN):
-		zoom_by(1.12 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12)
+	if ev is InputEventScreenTouch:
+		touch = true
+		if ev.pressed:
+			if state == "menu":
+				start_game()
+			elif state == "map" or state == "shop":
+				hud.click(ev.position)
+			elif state == "play" and ev.position.x < get_viewport().get_visible_rect().size.x * 0.5:
+				joy_active = true
+				joy_idx = ev.index
+				joy_origin = ev.position
+				joy_pos = ev.position
+		elif ev.index == joy_idx:
+			joy_active = false
+		return
+	if ev is InputEventScreenDrag:
+		if ev.index == joy_idx:
+			joy_pos = ev.position
+		return
+	if ev is InputEventMouseButton:
+		if ev.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if ev.button_index == MOUSE_BUTTON_LEFT:
+			if state == "menu" and ev.pressed:
+				start_game()
+			elif (state == "map" or state == "shop") and ev.pressed:
+				hud.click(ev.position)
+			else:
+				mouse_fire = ev.pressed and state == "play"
+		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_UP:
+			next_weapon(-1)
+		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			next_weapon(1)
 		return
 	if ev is InputEventKey and ev.pressed and not ev.echo:
-		if ev.keycode == KEY_EQUAL or ev.keycode == KEY_PLUS or ev.keycode == KEY_KP_ADD:
-			zoom_by(1.15)
-		elif ev.keycode == KEY_MINUS or ev.keycode == KEY_KP_SUBTRACT:
-			zoom_by(1.0 / 1.15)
-		elif ev.keycode == KEY_N:
-			toggle_night()
-		elif ev.keycode == KEY_ENTER or ev.keycode == KEY_KP_ENTER:
-			if state != "play":
-				start_game()
-		elif ev.keycode == KEY_SPACE:
-			if state == "play":
-				player_attack()
-			else:
-				start_game()
-		elif ev.keycode == KEY_Q or ev.keycode == KEY_TAB:
-			switch_weapon()
-	elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
-		if state != "play":
-			if ev.pressed:
-				start_game()
-			return
-		joy_active = ev.pressed
-		if ev.pressed:
-			joy_origin = ev.position
-			joy_pos = ev.position
-	elif ev is InputEventMouseMotion and joy_active:
-		joy_pos = ev.position
+		match ev.keycode:
+			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
+				zoom = clampf(zoom / 1.15, 0.6, 1.8)
+			KEY_MINUS, KEY_KP_SUBTRACT:
+				zoom = clampf(zoom * 1.15, 0.6, 1.8)
+			KEY_ENTER, KEY_KP_ENTER:
+				if state == "menu":
+					start_game()
+				else:
+					use()
+			KEY_SPACE:
+				if state == "menu":
+					start_game()
+			KEY_E, KEY_F:
+				if state == "shop" or state == "map":
+					state = "play"
+				else:
+					use()
+			KEY_Q:
+				next_weapon(-1)
+			KEY_TAB:
+				next_weapon(1)
+			KEY_M:
+				toggle_map()
+			KEY_N:
+				clock = fposmod(clock + 0.25, 1.0)
+			KEY_R:
+				sfx.next_radio()
+			KEY_H:
+				horn()
+			KEY_K:
+				if missions.active():
+					missions.fail("Porzucone")
+			KEY_ESCAPE, KEY_P, KEY_BACK:
+				if state == "map" or state == "shop" or state == "pause":
+					state = "play"
+				elif state == "play":
+					state = "pause"
+			_:
+				if state == "shop" and ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
+					hud.shop_key(ev.keycode - KEY_1)
+
+
+func horn() -> void:
+	if pcar != null:
+		sfx.at("horn", pcar.pos, 0.8)
+		for a in actors:
+			if a.fac == "ped" and a.pos.distance_to(pcar.pos) < 3.5:
+				a.alarm(pcar.pos, 0.2)
+			elif a.fac == "pss" and a.pos.distance_to(pcar.pos) < 6.0:
+				add_rep("pss", -1.0, false)
+				a.angry = 5.0
+
+
+func toggle_map() -> void:
+	if state == "map":
+		state = "play"
+	elif state == "play":
+		hud.map_mode = "map"
+		state = "map"
 
 
 func _read_dir() -> Vector2:
@@ -760,213 +1449,232 @@ func _read_dir() -> Vector2:
 		d.y -= 1.0
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 		d.y += 1.0
-	d = d.limit_length(1.0)
-	if joy_active:
-		var v := joy_pos - joy_origin
-		if v.length() > 14.0:
-			d = v.normalized()
-	return d
+	return d.limit_length(1.0)
+
+
+func _joy() -> Vector2:
+	if not joy_active:
+		return Vector2.ZERO
+	var v := joy_pos - joy_origin
+	return v.normalized() if v.length() > 14.0 else Vector2.ZERO
+
+
+func _drive(dt: float) -> void:
+	var thr := 0.0
+	var steer := 0.0
+	var hand := Input.is_physical_key_pressed(KEY_SPACE)
+	var j := _joy()
+	if j != Vector2.ZERO:                                   # dotyk: jedz w strone galki
+		var da := angle_difference(pcar.ang, j.angle())
+		if absf(da) > 2.3 and pcar.speed < 2.0:
+			thr = -0.9
+			steer = -signf(da)
+		else:
+			thr = clampf(1.0 - absf(da) * 0.35, 0.3, 1.0)
+			steer = clampf(da * 2.2, -1.0, 1.0)
+		hand = btn_sprint
+	else:
+		var d := _read_dir()
+		thr = -d.y
+		steer = d.x
+	pcar.physics(dt, thr, steer, hand)
+	sfx.engine_rpm(absf(pcar.speed) / float(pcar.SPEC[pcar.body][0]), absf(thr))
+	player.pos = pcar.pos
 
 
 # ------------------------------------------------------------------ petla
+func start_game() -> void:
+	if state == "play":
+		return
+	state = "play"
+	sfx.play("notify")
+	if stats["missions"] == 0 and _demo == "":
+		hud.headline("Szara Strefa", "Masz %s zł długu i sześć dych w kieszeni. Weź zlecenie z tablicy ogłoszeń: strzałka pokaże najbliższą. Spłać dług w Kasie na Rynku." % hud.fmt(debt))
+
+
 func _process(delta: float) -> void:
-	var dt := minf(delta, 0.05) * time_scale_test
+	var dt := minf(delta, 0.05)
 	_frames += 1
-	if _fxdemo != Vector2.ZERO and _frames == 20:
-		_run_fxdemo()
+	_fps_acc += delta
 	for k in _steps:
-		if _autoplay > 0.0 and state == "play":
+		if _autoplay > 0.0:
 			_autoplay_step(dt)
-		_update(dt)
-	if (_shot != "" or _autoplay > 0.0) and _frames >= 24 and (_autoplay <= 0.0 or time >= _autoplay or state == "over"):
+		if state != "pause" and state != "map" and state != "shop":
+			_update(dt)
+	hud.size = get_viewport().get_visible_rect().size
+	hud.queue_redraw()
+	var limit := 40 if _demo == "" else 26
+	if _shot != "" and _autoplay <= 0.0 and _frames >= limit:
+		get_viewport().get_texture().get_image().save_png(_shot)
+		get_tree().quit(0)
+	elif _autoplay > 0.0 and time >= _autoplay:
 		if _shot != "":
 			get_viewport().get_texture().get_image().save_png(_shot)
-		# gracz nie moze tkwic w scianie: sprawdzamy jego wlasnym promieniem (przy realnej skali to ok. 0,13 kafla,
-		# wiec moze stanac blizej sciany niz dawne 0,2 kafla)
-		var stuck: bool = world.blocked(player.pos, player.RADIUS * 0.9)
-		var healthy: bool = not stuck and npcs.size() > 0 and cars.size() > 0
-		if not healthy and _autoplay > 0.0:
-			print("BLAD symulacji: gracz w scianie=%s (%.2f, %.2f), przechodnie=%d, auta=%d" % [stuck, player.pos.x, player.pos.y, npcs.size(), cars.size()])
-		print("STAT czas=%.1f dlug=%d wrogowie=%d npc=%d auta=%d rzuty=%d strzaly=%d trafienia=%d kary_auta=%d dotkniecia=%d chunki=%d wybuchy=%d slady=%d" % [
-			time, debt, enemies.size(), npcs.size(), cars.size(), stats["thrown"], stats["shots"], stats["hits"], stats["car_fines"], stats["touches"], world.chunk_count(), fx.boom_count, fx.skid_count])
-		get_tree().quit(0 if (healthy or _autoplay <= 0.0) else 1)
+		var stuck: bool = pcar == null and world.blocked(player.pos, player.RADIUS * 0.8)
+		var ok: bool = not stuck and vehicles.size() > 0 and actors.size() > 0
+		print("STAT czas=%.0f gotowka=%d dlug=%d dym=%d postacie=%d pojazdy=%d nokauty=%d kradzieze=%d wybuchy=%d strzaly=%d chunki=%d klatka_ms=%.2f" % [
+			time, cash, debt, heat_level(), actors.size(), vehicles.size(), stats["ko"], stats["stolen"], stats["boom"], stats["shots"], world.chunk_count(), _fps_acc * 1000.0 / _frames / _steps])
+		if not ok:
+			print("BLAD symulacji: gracz w scianie=%s" % stuck)
+		get_tree().quit(0 if ok else 1)
 
 
-## Test wizualny (--fxdemo=x,y): wybuch w podanym miejscu oraz zakrzywione slady opon obok.
-func _run_fxdemo() -> void:
-	_detonate(_fxdemo, items[6])
-	for side in [-1.0, 1.0]:
-		var prev := Vector2.ZERO
-		for i in 40:
-			var t := i / 39.0
-			var q := _fxdemo + Vector2(-9.0 + t * 7.0, -0.9 + side * 0.32 + sin(t * 2.2) * 0.8)
-			if i > 0:
-				fx.skid_segment(prev, q)
-			prev = q
-	for i in 6:
-		fx.smoke_puff(_fxdemo + Vector2(-3.0 + i * 0.5, -0.6 + sin(i * 0.4) * 0.5), 0.4, 1.2, 1.6)
-
-
-func _autoplay_step(dt: float) -> void:
-	_auto_t -= dt
-	if _auto_t <= 0.0:
-		_auto_t = rng.randf_range(0.6, 1.6)
-		_auto_dir = Vector2.from_angle(rng.randf() * TAU)
-		if enemies.size() > 0 and rng.randf() < 0.6:
-			var e = enemies[0]
-			_auto_dir = (player.pos - e.pos).normalized().rotated(rng.randf_range(-0.8, 0.8))
-	if rng.randf() < dt * 0.25:
-		switch_weapon()
-	if rng.randf() < dt * 0.8:
-		player_attack()
+func _night_target() -> float:
+	# 0 dzien, 0.5 zmierzch, 1 noc
+	var h := clock * 24.0
+	if h < 4.5 or h > 21.5:
+		return 1.0
+	if h < 7.0:
+		return 1.0 - (h - 4.5) / 2.5
+	if h > 18.0:
+		return (h - 18.0) / 3.5
+	return 0.0
 
 
 func _update(dt: float) -> void:
+	time += dt
+	if _demo == "":
+		clock = fposmod(clock + dt / DAY_LEN, 1.0)
+		rain_t -= dt
+		if rain_t <= 0.0:
+			rain_target = 1.0 if rain_target < 0.5 and rng.randf() < 0.55 else 0.0
+			rain_t = rng.randf_range(50.0, 110.0) if rain_target > 0.5 else rng.randf_range(100.0, 260.0)
+	rain = move_toward(rain, rain_target, dt * 0.15)
+	night_cur = move_toward(night_cur, _night_target(), dt * 0.4)
+	world.set_night(night_cur)
+	world.road_mat.set_shader_parameter("wetness", clampf(0.18 + rain, 0.0, 1.0))
+	postfx.set_night(night_cur)
 	if state == "play":
-		time += dt
-		if banner_t > 0.0:
-			banner_t -= dt
-		while wave_idx < WAVES.size() and time >= WAVES[wave_idx][0]:
-			_spawn_enemy(WAVES[wave_idx][1], wave_idx == 0)
-			wave_idx += 1
-		player.tick(dt, _read_dir(), Input.is_physical_key_pressed(KEY_SHIFT) or hud.sprint_held)
-		_update_district(dt)
-		debt += debt * Balance.INTEREST_PER_MIN / 60.0 * dt
-		for e in enemies:
-			e.tick(dt)
-		_update_pickups(dt)
-		_check_car_hits()
-		for i in range(projectiles.size() - 1, -1, -1):
-			var pr = projectiles[i]
-			pr.tick(dt)
-			if not pr.alive:
-				pr.queue_free()
-				projectiles.remove_at(i)
-		if debt <= 0.0:
-			debt = 0.0
-			state = "over"
-			end_msg = "win"
-		elif debt >= Balance.DEBT_MAX:
-			state = "over"
-			end_msg = "lose"
+		_play(dt)
 	else:
 		player.ch.animate(0.0, dt)
-	# miasto zyje takze w menu
-	for n in npcs:
-		n.tick(dt)
-	for c in cars:
-		c.tick(dt)
-	_director()
-	flow.step(900, player.pos)
+		if state == "down":
+			down_t -= dt
+			if down_t <= 0.0:
+				fade = 1.0
+				_revive()
+	for a in actors.duplicate():
+		if is_instance_valid(a):
+			a.tick(dt)
+	for v in vehicles.duplicate():
+		if is_instance_valid(v) and vehicles.has(v):
+			v.tick(dt)
+	_collide(dt)
+	combat.tick(dt)
+	_dir_t -= dt
+	if _dir_t <= 0.0:
+		_dir_t = 0.12
+		_director()
+	flow.step(700, player_pos())
 	for i in range(floats.size() - 1, -1, -1):
 		floats[i]["t"] -= dt
 		floats[i]["rise"] += dt
 		if floats[i]["t"] <= 0.0:
 			floats.remove_at(i)
-	if shake > 0.0:
-		shake -= dt
-	night_cur = move_toward(night_cur, night_target, dt * 0.6)
-	world.set_night(night_cur)
-	postfx.set_night(night_cur)
+	shake = maxf(0.0, shake - dt * 1.2)
+	fade = maxf(0.0, fade - dt * 1.2)
 	fx.tick(dt)
+	sfx.tick(dt)
 	_update_camera(dt)
 	_update_lights(dt)
 	_update_shadows()
-	world.update_chunks(_cam_pos, 5.0)
-	world.tree_mat.set_shader_parameter("fade_pos", Vector3(player.pos.x, 0, player.pos.y))
-	for lb in _labels:
-		var d: float = Vector2(lb.position.x, lb.position.z).distance_to(_cam_pos)
-		lb.visible = d < 20.0 and night_cur < 0.7
-	hud.btn_night.text = next_time_of_day_name().to_upper()
-	hud.position = Vector2.ZERO
-	hud.size = get_viewport().get_visible_rect().size
-	hud.queue_redraw()
+	world.update_chunks(cam_pos, 4.0)
+	world.tree_mat.set_shader_parameter("fade_pos", Vector3(player_pos().x, 0, player_pos().y))
 
 
-func _update_pickups(dt: float) -> void:
-	for i in range(coins.size() - 1, -1, -1):
-		var c = coins[i]
-		var p: Vector2 = c["pos"]
-		var node: MeshInstance3D = c["node"]
-		node.position = Vector3(p.x, 0.25 + sin(time * 4.0 + c["ph"]) * 0.04, p.y)
-		node.rotation.y += dt * 3.0
-		var d := p.distance_to(player.pos)
-		if d < 0.55 * ScaleCfg.PEOPLE:
-			debt -= Balance.COIN_VALUE
-			spent += Balance.COIN_VALUE
-			add_float("−%s zł" % hud._fmt(Balance.COIN_VALUE), p, Color("#ffe066"), 1.1)
-			node.queue_free()
-			coins.remove_at(i)
-			_spawn_coin()
-		elif d > 36.0:
-			var np = _ring_point(6.0, 24.0, func(q: Vector2) -> bool: return flow.dist_at(q) >= 0 and not world.is_road_at(q))
-			if np != null:
-				c["pos"] = np
-	for i in range(bags.size() - 1, -1, -1):
-		var b = bags[i]
-		var p2: Vector2 = b["pos"]
-		b["node"].position = Vector3(p2.x, 0.0, p2.y)
-		var d2 := p2.distance_to(player.pos)
-		if d2 < 0.6 * ScaleCfg.PEOPLE:
-			var n := rng.randi_range(3, 5)
-			player.ammo += n
-			player.gun_ammo += Balance.GUN_BAG_AMMO
-			add_float("+%d przedmiotów, +%d naboi" % [n, Balance.GUN_BAG_AMMO], p2, Color("#ffe9a8"), 1.3)
-			b["node"].queue_free()
-			bags.remove_at(i)
-			_spawn_bag()
-		elif d2 > 40.0:
-			var np2 = _ring_point(8.0, 26.0, func(q: Vector2) -> bool: return flow.dist_at(q) >= 0)
-			if np2 != null:
-				b["pos"] = np2
+func _play(dt: float) -> void:
+	if pcar != null:
+		player.cd = maxf(0.0, player.cd - dt)
+		_drive(dt)
+	else:
+		var d := _joy()
+		if d == Vector2.ZERO:
+			d = _read_dir()
+		var v0: Vector2 = player.pos
+		player.tick(dt, d, Input.is_physical_key_pressed(KEY_SHIFT) or btn_sprint)
+		for v in vehicles:
+			if v.overlaps(player.pos, player.RADIUS * 0.6) and not v.overlaps(v0, player.RADIUS * 0.6):
+				player.pos = v0
+				player._sync()
+				break
+	if mouse_fire or btn_fire or (pcar == null and Input.is_physical_key_pressed(KEY_SPACE)) or Input.is_physical_key_pressed(KEY_X) or Input.is_physical_key_pressed(KEY_CTRL):
+		attack()
+	missions.tick(dt)
+	_law(dt)
+	_update_pickups(dt)
+	if debt > 0.0:
+		debt = minf(DEBT_MAX, debt * (1.0 + INTEREST / 60.0 * dt))
+		_wind_t -= dt
+		if _wind_t <= 0.0:
+			_wind_t = rng.randf_range(80.0, 130.0) * clampf(1.4 - debt / 30000.0, 0.6, 1.4)
+			if not missions.active() or rng.randf() < 0.35:
+				if pcar != null and pcar.vel.length() > 3.0:
+					_spawn_chaser("windyk")
+				else:
+					for i in 2:
+						spawn_fighter_near("windyk")
+				hud.message("Windykacja Totalna jest w pobliżu. Zostało ci %s zł długu." % hud.fmt(debt))
+	_hud_t -= dt
+	if _hud_t <= 0.0:
+		_hud_t = 0.4
+		_where()
+	_save_t -= dt
+	if _save_t <= 0.0:
+		_save_t = 30.0
+		save_game()
 
 
-func _check_car_hits() -> void:
-	for c in cars:
-		if c.speed < 0.6:
-			continue
-		if c.hit_cd <= 0.0 and c.overlaps(player.pos, player.RADIUS):
-			c.hit_cd = 3.0
-			debt += Balance.CAR_FINE
-			stats["car_fines"] += 1
-			shake = 0.3
-			lights.flash(player.pos, Color(1.0, 0.45, 0.2), 4.0, 0.4)
-			fx.car_impact(c, c.speed)
-			player.hit_by(c.pos, 1.0, 0.6)
-			add_float("Mandat: potrącenie (%s)! +%s zł" % [c.car_name, hud._fmt(Balance.CAR_FINE)], player.pos, Color("#ff9d5e"), 2.0)
-			c.speed = 0.0
-		for n in npcs:
-			if n.state != "flee" and c.overlaps(n.pos, n.radius) or (c.overlaps(n.pos, n.radius * 0.6) and c.speed > 1.2):
-				n.knock(c.pos)
-		for e in enemies:
-			if e.stun <= 0.0 and c.overlaps(e.pos, e.radius):
-				e.hit_by_car(c)
-				fx.car_impact(c, c.speed)
-				lights.flash(e.pos, Color(1.0, 0.55, 0.25), 3.5, 0.4)
-				add_float("Windykator potrącony!", e.pos, Color("#9be58a"), 1.6)
-				c.speed = 0.0
+func _where() -> void:
+	var pp := player_pos()
+	var r: Dictionary = world.roads.nearest(pp, 4.0)
+	var s: String = world.roads.way_name(r["way"]) if not r.is_empty() else ""
+	if s != "" and not (s.begins_with("DK") or s.begins_with("DW") or s.begins_with("Rondo") or s == "Rynek" or s[0].is_valid_int()):
+		s = "ul. " + s
+	if s != "" and s[0].is_valid_int() and s.length() < 4:
+		s = "DK" + s
+	street = s
+	var best := ""
+	var bd := 26.0
+	for L in world.labels:
+		var d: float = pp.distance_to(L[1])
+		if d < bd:
+			bd = d
+			best = L[0]
+	if best == "":
+		var np: Array = world.nearest_place(pp)
+		if np[1] < 70.0:
+			best = np[0]
+		elif pp.distance_to(world.place_pos("Rynek")) < 330.0:
+			best = "Maków Mazowiecki"
+	if best != place:
+		place = best
+		if best != "":
+			hud.sign_show(best)
 
 
-func _director() -> void:
-	var want_n := 34 if night_cur < 0.5 else 16
-	var want_c := 12 if night_cur < 0.5 else 8
-	if npcs.size() < want_n:
-		_spawn_npc()
-	if cars.size() < want_c:
-		_spawn_car()
-	for i in range(npcs.size() - 1, -1, -1):
-		if npcs[i].pos.distance_to(player.pos) > 44.0 or (night_cur > 0.5 and npcs.size() > want_n and i % 3 == 0):
-			npcs[i].queue_free()
-			npcs.remove_at(i)
-			break
-	for i in range(cars.size() - 1, -1, -1):
-		if cars[i].pos.distance_to(player.pos) > 48.0:
-			cars[i].queue_free()
-			cars.remove_at(i)
-			break
+func _update_camera(dt: float) -> void:
+	var target := player_pos()
+	var want := 6.8 * zoom
+	if pcar != null:
+		var sp: float = pcar.vel.length()
+		target += pcar.vel * 0.42
+		want = lerpf(9.5, 19.0, clampf(sp / 11.0, 0.0, 1.0)) * zoom
+	else:
+		target += player.facing * minf(player.speed_now * 0.3, 1.0)
+	view_h = lerpf(view_h, want, minf(1.0, dt * 1.8))
+	cam_pos = cam_pos.lerp(target, minf(1.0, dt * (6.0 if pcar == null else 5.0)))
+	var off := Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * shake * 0.35
+	cam.position = Vector3(cam_pos.x + off.x, CAM_HEIGHT, cam_pos.y + off.y)
+	cam.fov = rad_to_deg(2.0 * atan(view_h * 0.5 / CAM_HEIGHT))
 
 
 func _update_lights(dt: float) -> void:
+	for v in vehicles:
+		if v.siren and v.mode != "wreck" and v.pos.distance_squared_to(cam_pos) < 900.0:
+			var blue := int(time * 7.0 + v.pos.x) % 2 == 0
+			var c := Color(0.25, 0.45, 1.0) if blue else (Color(1.0, 0.2, 0.2) if v.fac == "policja" else Color(1.0, 0.65, 0.15))
+			if int(time * 28.0) % 2 == 0:
+				fx.siren_flash(v.pos + v.perp() * (0.12 if blue else -0.12), c)
 	var on := night_cur >= 0.02
 	lights.set_active(on)
 	if not on:
@@ -974,57 +1682,159 @@ func _update_lights(dt: float) -> void:
 	_lamp_t -= dt
 	if _lamp_t <= 0.0:
 		_lamp_t = 0.4
-		_lamp_cache = world.nearest_lamps(_cam_pos, 40)
-	lights.begin(_cam_pos)
-	# latarnie: cieple, sodowe swiatlo
+		_lamp_cache = world.nearest_lamps(cam_pos, 42)
+	lights.begin(cam_pos)
 	for lp in _lamp_cache:
-		lights.point(lp, 6.0, Color(1.0, 0.78, 0.42), 0.95)
-	# gracz: lagodne ciepla poswiata, zeby postac byla czytelna w ciemnosci
-	lights.point(player.pos, 6.5 / ScaleCfg.ZOOM * 1.1, Color(1.0, 0.90, 0.72), 0.7)
-	# auta: stozki reflektorow, delikatny blask pod autem i tylne swiatla (mocniejsze przy hamowaniu)
-	var cam2 := _cam_pos
-	for c in cars:
-		if c.pos.distance_squared_to(cam2) > 1444.0:
+		lights.point(lp, 4.6, Color(1.0, 0.78, 0.42), 0.62)
+	if pcar == null:
+		lights.point(player.pos, 2.6, Color(1.0, 0.90, 0.72), 0.6)
+	for v in vehicles:
+		if v.pos.distance_squared_to(cam_pos) > 1300.0 or v.mode == "wreck" or v.mode == "parked":
 			continue
-		var front: Vector2 = c.pos + c.dir * c.length * 0.45
-		lights.cone(front, c.dir, 9.5, 3.8, Color(1.0, 0.93, 0.74), 1.1)
-		lights.point(c.pos, 2.2, Color(1.0, 0.85, 0.6), 0.22)
-		var braking: bool = c.speed < 0.5
-		lights.point(c.pos - c.dir * c.length * 0.5, 1.4, Color(1.0, 0.12, 0.08), 0.75 if braking else 0.38)
-	# wierzyciele: zlowrogi, czerwonawy blask
-	for e in enemies:
-		lights.point(e.pos, 2.4, Color(1.0, 0.25, 0.15), 0.3)
+		lights.cone(v.pos + v.dir * v.length * 0.45, v.dir, 9.0, 3.4, Color(1.0, 0.93, 0.74), 0.62)
+		lights.point(v.pos - v.dir * v.length * 0.5, 1.2, Color(1.0, 0.12, 0.08), 0.8 if v._in_thr < 0.0 else 0.35)
+		if v.siren:
+			lights.point(v.pos, 4.2, Color(0.25, 0.4, 1.0) if int(time * 7.0 + v.pos.x) % 2 == 0 else Color(1.0, 0.2, 0.2), 0.4)
+	for a in actors:
+		if a.fac == "zakon" and a.state != "ko":
+			lights.point(a.pos, 1.4, Color(0.4, 0.7, 1.0), 0.6)
+	for s in spots:
+		if s["kind"] != "pks" and s["pos"].distance_squared_to(cam_pos) < 400.0:
+			lights.point(s["pos"], 2.2, Color(1.0, 0.9, 0.7), 0.6)
 	lights.end()
-
-
-func _update_camera(dt: float) -> void:
-	var look: Vector2 = player.facing * minf(player.speed_now * 0.35, 1.6)
-	var target: Vector2 = player.pos + look
-	_cam_pos = _cam_pos.lerp(target, minf(1.0, dt * 5.0))
-	var off := Vector2.ZERO
-	if shake > 0.0:
-		off = Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * shake * 0.5
-	cam.position = Vector3(_cam_pos.x + off.x, CAM_HEIGHT, _cam_pos.y + off.y)
-	cam.fov = lerpf(cam.fov, _fov_target, minf(1.0, dt * 8.0))
 
 
 func _update_shadows() -> void:
 	var i := 0
-	var put := func(p: Vector2, sx: float, sz: float, yaw: float) -> void:
-		if i >= 120:
-			return
-		var bs := Basis(Vector3.UP, yaw).scaled(Vector3(sx, 1.0, sz))
-		_shadow_mm.set_instance_transform(i, Transform3D(bs, Vector3(p.x + 0.07, 0.03, p.y + 0.1)))
+	var P := ScaleCfg.PEOPLE
+	var list := []
+	if pcar == null:
+		list.append([player.pos, 0.62 * P, 0.62 * P, 0.0])
+	for a in actors:
+		if a.pos.distance_squared_to(cam_pos) < 500.0:
+			list.append([a.pos, 0.58 * P, 0.58 * P, 0.0])
+	for v in vehicles:
+		if v.pos.distance_squared_to(cam_pos) < 900.0:
+			list.append([v.pos, v.width * 1.3, v.length * 1.14, v.rotation.y])
+	for q in list:
+		if i >= 100:
+			break
+		var p: Vector2 = q[0]
+		_shadow_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[3]) * Basis.from_scale(Vector3(q[1], 1.0, q[2])), Vector3(p.x + 0.06, 0.032, p.y + 0.08)))
 		i += 1
-	put.call(player.pos, 0.62 * ScaleCfg.PEOPLE, 0.62 * ScaleCfg.PEOPLE, 0.0)
-	for e in enemies:
-		put.call(e.pos, 0.64 * ScaleCfg.PEOPLE, 0.64 * ScaleCfg.PEOPLE, 0.0)
-	for n in npcs:
-		if n.pos.distance_squared_to(_cam_pos) < 900.0:
-			put.call(n.pos, 0.5 * ScaleCfg.PEOPLE, 0.5 * ScaleCfg.PEOPLE, 0.0)
-	for c in cars:
-		if c.pos.distance_squared_to(_cam_pos) < 900.0:
-			put.call(c.pos, c.width * 1.25, c.length * 1.12, c.rotation.y)
-	while i < 120:
-		_shadow_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0, -50, 0)))
-		i += 1
+	_shadow_mm.visible_instance_count = i
+
+
+# ------------------------------------------------------------------ zapis
+func save_game() -> void:
+	if _autoplay > 0.0 or _demo != "" or _shot != "":
+		return
+	var p := player_pos()
+	var f := FileAccess.open(SAVE, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"v": 1, "cash": cash, "debt": debt, "rep": rep, "done": missions.done, "ammo": player.ammo, "weapon": player.weapon,
+			"hp": player.hp, "armor": player.armor, "clock": clock, "pos": [p.x, p.y], "stats": stats}))
+
+
+func _load() -> void:
+	if _autoplay > 0.0 or _demo != "" or _shot != "" or not FileAccess.file_exists(SAVE):
+		return
+	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	if not d is Dictionary:
+		return
+	cash = d.get("cash", cash)
+	debt = d.get("debt", debt)
+	for k in d.get("rep", {}):
+		if rep.has(k):
+			rep[k] = float(d["rep"][k])
+	missions.done = d.get("done", {})
+	player.ammo = {}
+	for k in d.get("ammo", {}):
+		if Weapons.LIST.has(k):
+			player.ammo[k] = int(d["ammo"][k])
+	player.ammo["piesci"] = -1
+	player.weapon = d.get("weapon", "piesci") if player.ammo.has(d.get("weapon", "")) else "piesci"
+	player.hp = maxf(30.0, d.get("hp", 100.0))
+	player.armor = d.get("armor", 0.0)
+	clock = d.get("clock", clock)
+	for k in d.get("stats", {}):
+		stats[k] = int(d["stats"][k])
+	var p := Vector2(d["pos"][0], d["pos"][1])
+	player.pos = world.find_start(Vector2i(p))
+	player._sync()
+
+
+func reset_game() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	get_tree().reload_current_scene()
+
+
+# ------------------------------------------------------------------ testy
+func _autoplay_step(dt: float) -> void:
+	if state == "map" or state == "shop":
+		state = "play"
+	_auto_t -= dt
+	if _auto_t <= 0.0:
+		_auto_t = rng.randf_range(0.5, 1.6)
+		_auto_dir = Vector2.from_angle(rng.randf() * TAU) if pcar == null else Vector2(rng.randf_range(-1, 1), -1.0 if rng.randf() < 0.85 else 1.0)
+		if rng.randf() < 0.12:
+			give(Weapons.ORDER[1 + rng.randi() % (Weapons.ORDER.size() - 1)])
+			next_weapon(1)
+		if rng.randf() < 0.30 or near_vehicle() != null:
+			use()
+		if rng.randf() < 0.05 and not missions.active():
+			missions.start(missions.LIST[rng.randi() % missions.LIST.size()])
+	if rng.randf() < dt * 6.0:
+		attack()
+
+
+func _run_demo() -> void:
+	var p: Vector2 = player.pos
+	match _demo:
+		"fight", "all":
+			for id in Weapons.ORDER:
+				give(id, 2.0)
+			var i := 0
+			for f in Factions.ORDER:
+				for k in 2:
+					var a = spawn_actor(f, _free_near(p + Vector2.from_angle(TAU * i / 16.0) * 2.4, 0.3), {"boss": k == 0 and f == "bractwo"})
+					a.stun = 5.0
+					i += 1
+		"weapons":
+			for id in Weapons.ORDER:
+				give(id, 2.0)
+			var foe = spawn_actor("ferajna", _free_near(p + Vector2(2.6, 0), 0.3))
+			foe.stun = 5.0
+			foe = spawn_actor("ferajna", _free_near(p + Vector2(3.6, 1.0), 0.3))
+			foe.stun = 5.0
+			combat.fire(player, "trafo", p, Vector2(1, 0))
+			combat.fire(player, "golebie", p, Vector2(0, -1))
+			combat.fire(player, "pacholek", p, Vector2(-1, 0))
+			combat.add_zone(p + Vector2(-2, 2), 1.3, 20.0)
+		"chase":
+			var r: Dictionary = world.roads.nearest(p, 60.0)
+			var v = spawn_vehicle(2, r["p"], (r["dir"] as Vector2).angle(), "parked")
+			enter_vehicle(v)
+			v.vel = v.dir * 8.0
+			heat = 70.0
+			for k in 3:
+				var c = spawn_vehicle(10 if k < 2 else 12, r["p"] - r["dir"] * (2.4 + k * 2.2) + (r["dir"] as Vector2).orthogonal() * (0.5 if k % 2 == 0 else -0.5), v.ang, "chase", "policja" if k < 2 else "wor")
+				c.siren = true
+				c.vel = c.dir * 8.0
+			view_h = 13.0
+		"cars":
+			for b in 13:
+				var v = spawn_vehicle(b, p + Vector2(-4.5 + (b % 7) * 1.5, -1.6 if b < 7 else 1.8), -PI * 0.5, "parked")
+				v.keep = true
+			view_h = 8.0
+		"boom":
+			combat.blast(p + Vector2(2.4, 0), 2.4, 60.0, null)
+			fx.fireworks(p + Vector2(-2, 0))
+		"map":
+			hud.map_mode = "map"
+			state = "map"
+		"shop":
+			state = "shop"
+			cash = 2000
+		"mission":
+			missions.start(missions.LIST[1])

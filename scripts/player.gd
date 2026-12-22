@@ -1,12 +1,12 @@
 extends Node3D
-## Gracz: ruch z kolizjami o kafle, sprint z kondycja, rzucanie przedmiotami.
+## Gracz pieszo: ruch z kolizjami, sprint z kondycja, zdrowie, kamizelka i bronie.
 
 const CharacterScript := preload("res://scripts/character.gd")
 const Models := preload("res://scripts/models.gd")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
-const WALK := 4.2
-const SPRINT := 6.0
+const WALK := 2.3
+const SPRINT := 3.7
 const RADIUS := 0.28 * ScaleCfg.PEOPLE
 
 var world
@@ -15,13 +15,14 @@ var facing := Vector2(0, -1)
 var ch
 var stamina := 1.0
 var stun := 0.0
-var ammo := 6
-var item_idx := 0
 var speed_now := 0.0
-var throw_cd := 0.0
-var weapon := "rzut"          # "rzut" (przedmioty z toreb) albo "pistolet"
-var gun_ammo := 0
-var gun_cd := 0.0
+var hp := 100.0
+var armor := 0.0
+var cd := 0.0
+var slow := 0.0
+var foam := 0.0
+var weapon := "piesci"
+var ammo := {"piesci": -1}          # posiadane bronie i amunicja (-1 = bez limitu)
 
 
 func setup(w, start: Vector2) -> void:
@@ -41,10 +42,9 @@ func _sync() -> void:
 
 
 func tick(delta: float, dir: Vector2, sprint_held: bool) -> void:
-	if throw_cd > 0.0:
-		throw_cd -= delta
-	if gun_cd > 0.0:
-		gun_cd -= delta
+	cd = maxf(0.0, cd - delta)
+	slow = maxf(0.0, slow - delta)
+	foam = maxf(0.0, foam - delta * 0.5)
 	var moving := dir.length() > 0.05
 	var sprinting := sprint_held and stamina > 0.02 and moving
 	stamina = clampf(stamina + (-0.36 if sprinting else 0.20) * delta, 0.0, 1.0)
@@ -52,6 +52,9 @@ func tick(delta: float, dir: Vector2, sprint_held: bool) -> void:
 	if stun > 0.0:
 		stun -= delta
 		sp *= 0.15
+	if slow > 0.0:
+		sp *= 0.5
+	sp *= clampf(1.0 - foam * 0.25, 0.25, 1.0)
 	speed_now = 0.0
 	if moving:
 		var d := dir.normalized()

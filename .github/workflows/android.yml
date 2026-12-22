@@ -75,15 +75,15 @@ jobs:
       - name: Testy
         run: |
           $GODOT --headless --path . --script res://tests/smoke.gd
-          $GODOT --headless --path . -- --autoplay=40 --steps=10
+          $GODOT --headless --path . -- --autoplay=120 --steps=6 --seed=1
 
       - name: Eksport APK (debug)
         run: |
           mkdir -p build
-          $GODOT --headless --path . --export-debug "Android" build/makow-run-debug.apk
+          $GODOT --headless --path . --export-debug "Android" build/szara-strefa-debug.apk
           ls -la build
 
       - uses: actions/upload-artifact@v4
         with:
-          name: makow-run-debug-apk
-          path: build/makow-run-debug.apk
+          name: szara-strefa-debug-apk
+          path: build/szara-strefa-debug.apk
