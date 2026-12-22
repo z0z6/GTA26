@@ -38,6 +38,13 @@ var _route := PackedVector2Array()
 var _route_t := 0.0
 var _clicks: Array = []
 var _hp := 100.0
+var screen := ""                    # ekran w menu i pauzie: "" glowny, konta, nowe, zapisz, wczytaj, pytanie
+var _edit: LineEdit
+var _sel := 0
+var _err := ""
+var _ask := {}                      # {text, yes, act, back}
+var _info := {}                     # podsumowania zapisow, czytane raz przy otwarciu ekranu
+var _mouse := Vector2.ZERO
 var _ov: Texture2D
 var _mini: ColorRect
 var _ovk := 0.5                     # piksele podgladu na kafel
@@ -53,6 +60,9 @@ func region_changed() -> void:
 	_ovk = 1.0 / float(game.world.meta["ov"])
 	_route = PackedVector2Array()
 	_route_to = Vector2.INF
+	_head_t = 0.0
+	_msg_t = 0.0
+	_border_t = 0.0
 
 
 func border_show(a: String, b: String) -> void:
@@ -81,6 +91,7 @@ func _ready() -> void:
 	_btn("run", "BIEG", Vector2(-120, -214), Vector2(90, 72))
 	_btn("gun", "BROŃ", Vector2(-240, -182), Vector2(98, 72))
 	_btn("map", "MAPA", Vector2(-232, 14), Vector2(74, 44))
+	_btn("menu", "MENU", Vector2(-314, 14), Vector2(74, 44))
 	btns["fire"].button_down.connect(func(): game.btn_fire = true)
 	btns["fire"].button_up.connect(func(): game.btn_fire = false)
 	btns["run"].button_down.connect(func(): game.btn_sprint = true)
@@ -88,6 +99,19 @@ func _ready() -> void:
 	btns["use"].pressed.connect(func(): game.use())
 	btns["gun"].pressed.connect(func(): game.next_weapon(1))
 	btns["map"].pressed.connect(func(): game.toggle_map())
+	btns["menu"].pressed.connect(func(): game._back())
+	_edit = LineEdit.new()
+	_edit.max_length = 18
+	_edit.placeholder_text = "Nazwa gracza"
+	_edit.add_theme_font_override("font", font)
+	_edit.add_theme_font_size_override("font_size", 24)
+	_edit.visible = false
+	_edit.text_submitted.connect(func(_t2: String): _do("utworz"))
+	_edit.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+			_edit.accept_event()
+			back())
+	add_child(_edit)
 
 
 func _btn(id: String, text: String, off: Vector2, sz: Vector2) -> void:
@@ -223,6 +247,7 @@ func _draw() -> void:
 		set(k, maxf(0.0, get(k) - dt * (2.0 if k == "_hurt" else 1.0)))
 	var sz := size
 	_mini.visible = false
+	_edit.visible = screen == "nowe" and game.state == "menu"
 	for id in btns:
 		btns[id].visible = game.touch and game.state == "play"
 	btns["use"].text = "WYJDŹ" if game.pcar != null else "UŻYJ"
@@ -734,34 +759,303 @@ func _weapon_icon(id: String, c: Vector2, s: float) -> void:
 
 # ------------------------------------------------------------------ ekrany
 func _menu(sz: Vector2) -> void:
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.04, 0.05, 0.06, 0.50))
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.04, 0.05, 0.06, 0.50 if screen == "" else 0.78))
+	_begin()
+	if screen != "":
+		_screen(sz)
+		_end()
+		return
 	var c := sz * 0.5
-	var lh := minf(sz.y * 0.62, sz.x * 0.62 * LOGO.get_height() / LOGO.get_width())
+	var lh := minf(sz.y * 0.60, sz.x * 0.60 * LOGO.get_height() / LOGO.get_width())
 	var lw := lh * LOGO.get_width() / LOGO.get_height()
-	draw_texture_rect(LOGO, Rect2(c.x - lw * 0.5, sz.y * 0.025, lw, lh), false)
-	c.y = sz.y * 0.685
-	_t("Maków Mazowiecki, powiat makowski i siedem miast w zasięgu PKS-u", Vector2(c.x, c.y), 19, PAPER, 1, null, 5)
-	# tabliczka "koniec" jak przy wyjezdzie z miejscowosci
-	var r2 := Rect2(c.x - 230, c.y + 14, 460, 44)
-	_plate(r2, YELLOW, 8, INK, 3)
-	var tap := "Dotknij, żeby zacząć" if game.touch else "Enter albo klik: zaczynamy"
-	_t(tap, Vector2(c.x, r2.position.y + 30), 22, Color(INK, 0.6 + 0.4 * absf(sin(Time.get_ticks_msec() / 500.0))), 1)
-	var help := ["WASD ruch i jazda   ·   E wsiądź / użyj   ·   mysz albo spacja atak   ·   Q / Tab / kółko broń", "Shift bieg   ·   spacja w aucie: ręczny   ·   M mapa   ·   R radio   ·   H klakson   ·   Esc pauza"]
+	draw_texture_rect(LOGO, Rect2(c.x - lw * 0.5, sz.y * 0.02, lw, lh), false)
+	var y := sz.y * 0.655
+	var acc = game.accounts
+	if acc.current == "":
+		_t("Załóż konto gracza, żeby zapisywać postęp.", Vector2(c.x, y), 18, PAPER, 1, null, 5)
+		_button(Rect2(c.x - 230, y + 14, 460, 46), "Załóż konto i graj", "nowe", true)
+	else:
+		_t(_line(_summary("auto")), Vector2(c.x, y), 17, PAPER, 1, null, 5)
+		_button(Rect2(c.x - 230, y + 14, 460, 46), "Graj jako %s" % acc.name_of(acc.current), "graj", true)
+		_button(Rect2(c.x - 230, y + 68, 225, 36), "Wczytaj zapis", "wczytaj")
+		_button(Rect2(c.x + 5, y + 68, 225, 36), "Konta graczy (%d)" % acc.list.size(), "konta")
+	var help := ["WASD ruch i jazda   ·   E wsiądź / użyj   ·   mysz albo spacja atak   ·   Q / Tab / kółko broń", "Shift bieg   ·   spacja w aucie: ręczny   ·   M mapa   ·   R radio   ·   H klakson   ·   Esc pauza i zapis"]
 	if game.touch:
-		help = ["Lewa strona ekranu: ruch i jazda. Po prawej: ogień, użyj, bieg, broń, mapa."]
+		help = ["Lewa strona ekranu: ruch i jazda. Po prawej: ogień, użyj, bieg, broń. U góry: mapa i menu z zapisem."]
 	for i in help.size():
-		_t(help[i], Vector2(c.x, c.y + 88 + i * 24), 16, PAPER, 1, null, 4)
-	_t("Mapa: © autorzy OpenStreetMap (ODbL). Frakcje, partie, kluby i postacie są zmyślone.", Vector2(c.x, sz.y - 16), 13, Color(PAPER, 0.8), 1, null, 3)
+		_t(help[i], Vector2(c.x, y + 132 + i * 23), 15, PAPER, 1, null, 4)
+	_t("Mapa: © autorzy OpenStreetMap (ODbL). Frakcje, partie, kluby i postacie są zmyślone.", Vector2(c.x, sz.y - 12), 13, Color(PAPER, 0.8), 1, null, 3)
+	_end()
 
 
 func _pause(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.04, 0.05, 0.6))
+	_begin()
+	if screen != "":
+		_screen(sz)
+		_end()
+		return
 	var c := sz * 0.5
-	_plate(Rect2(c.x - 210, c.y - 90, 420, 170), TAR, 12, PAPER, 3)
-	_t("PAUZA", Vector2(c.x, c.y - 34), 44, PAPER, 1, FONT_D)
-	_t("Esc wraca do gry. Postęp zapisuje się sam.", Vector2(c.x, c.y + 4), 17, PAPER, 1)
+	var r := Rect2(c.x - 220, c.y - 200, 440, 400)
+	_plate(r, TAR, 12, PAPER, 3)
+	_t("PAUZA", Vector2(c.x, r.position.y + 56), 44, PAPER, 1, FONT_D)
+	var acc = game.accounts
+	_t("Konto: %s" % acc.name_of(acc.current) if acc.current != "" else "Gra bez konta", Vector2(c.x, r.position.y + 84), 18, YELLOW, 1)
+	var y := r.position.y + 100
+	for b in [["Wróć do gry", "wroc_gra"], ["Zapisz grę", "zapisz"], ["Wczytaj grę", "wczytaj"], ["Zmień konto", "zmien"], ["Menu główne", "menu"]]:
+		_button(Rect2(c.x - 170, y, 340, 40), b[0], b[1], b[1] == "wroc_gra")
+		y += 46
 	var s: Dictionary = game.stats
-	_t("Zlecenia %d   ·   nokauty %d   ·   pożyczone auta %d" % [s["missions"], s["ko"], s["stolen"]], Vector2(c.x, c.y + 40), 16, YELLOW, 1)
+	_t("Zlecenia %d   ·   nokauty %d   ·   pożyczone auta %d" % [s["missions"], s["ko"], s["stolen"]], Vector2(c.x, r.end.y - 38), 15, PAPER, 1)
+	_t("Autozapis działa co 30 sekund i przy wyjściu.", Vector2(c.x, r.end.y - 16), 14, Color(PAPER, 0.8), 1)
+	_end()
+
+
+# ------------------------------------------------------------------ konta i zapisy
+func open_screen(s: String) -> void:
+	screen = s
+	_sel = 0
+	_err = ""
+	_info = {}
+	if s == "nowe":
+		_edit.text = game.accounts._free_name()
+		_edit.visible = true
+		_edit.grab_focus()
+		_edit.edit()                     # od Godota 4.4 samo skupienie nie wlacza pisania
+		_edit.select_all()
+	else:
+		_edit.release_focus()
+
+
+## Cofa o jeden ekran. false: nie bylo dokad.
+func back() -> bool:
+	if screen == "":
+		return false
+	open_screen({"nowe": "konta" if not game.accounts.list.is_empty() else "", "pytanie": _ask.get("back", "")}.get(screen, ""))
+	return true
+
+
+func _begin() -> void:
+	_clicks = []
+	var m := get_viewport().get_mouse_position()
+	_moved = m != _mouse
+	_mouse = m
+
+
+var _moved := false
+
+
+func _end() -> void:
+	_sel = clampi(_sel, 0, maxi(0, _clicks.size() - 1))
+
+
+## Klawiatura w menu: strzalki wybieraja, Enter zatwierdza.
+func key(k: int) -> void:
+	if _clicks.is_empty():
+		return
+	match k:
+		KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D, KEY_TAB:
+			_sel = (_sel + 1) % _clicks.size()
+		KEY_UP, KEY_W, KEY_LEFT, KEY_A:
+			_sel = posmod(_sel - 1, _clicks.size())
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			_do(_clicks[_sel][1])
+
+
+func _button(r: Rect2, t: String, act: String, main := false, danger := false) -> void:
+	var i := _clicks.size()
+	if _moved and r.has_point(_mouse):
+		_sel = i
+	var on: bool = _sel == i and not (game.touch and not _moved)
+	var bg := YELLOW if main else Color(0.20, 0.23, 0.27, 0.96)
+	if danger:
+		bg = Color("#8c2a25")
+	_plate(r, bg.lightened(0.16) if on else bg, 7, PAPER if on else INK, 3 if on else 2)
+	_t(t, Vector2(r.get_center().x, r.get_center().y + 7), 20 if r.size.y > 34 else 16, INK if main else PAPER, 1)
+	_clicks.append([r, act])
+
+
+func _summary(slot: String, id := "") -> Dictionary:
+	var k: String = slot + "/" + (id if id != "" else game.accounts.current)
+	if not _info.has(k):
+		_info[k] = game.accounts.read(slot, id)
+	return _info[k]
+
+
+func _line(d: Dictionary) -> String:
+	if d.is_empty():
+		return "brak zapisu"
+	var h: float = float(d.get("clock", 0.0)) * 24.0
+	return "%s, %s %02d:%02d   ·   %s zł, dług %s zł   ·   zlecenia: %d" % [game.CITY[game._region_of(d)][0], game.events.DAYS[int(d.get("day", 0)) % 7], int(h), int(fposmod(h, 1.0) * 60.0),
+		fmt(d.get("cash", 0.0)), fmt(d.get("debt", 0.0)), (d.get("done", {}) as Dictionary).size()]
+
+
+func _when(d: Dictionary) -> String:
+	if d.is_empty() or not d.has("at"):
+		return ""
+	var t := Time.get_datetime_dict_from_unix_time(int(d["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60)
+	var m := int(float(d.get("played", 0.0)) / 60.0)
+	return "%02d.%02d.%d, %02d:%02d   ·   czas gry %s" % [t["day"], t["month"], t["year"], t["hour"], t["minute"], "%d min" % m if m < 60 else "%d h %02d min" % [m / 60, m % 60]]
+
+
+func _screen(sz: Vector2) -> void:
+	if sz.x < 200.0:
+		return
+	var acc = game.accounts
+	var w := minf(820.0, sz.x - 32.0)
+	var c := sz * 0.5
+	match screen:
+		"konta":
+			var rh := minf(58.0, (sz.y - 170.0) / maxf(1.0, acc.list.size()))
+			var h: float = 128.0 + rh * acc.list.size()
+			var r := Rect2(c.x - w * 0.5, c.y - h * 0.5, w, h)
+			_panel(r, "KONTA GRACZY")
+			var y := r.position.y + 62
+			for a in acc.list:
+				var d := _summary("auto", a["id"])
+				var q := Rect2(r.position.x + 14, y, w - 116, rh - 6)
+				_row(q, a["name"], _line(d), _when(d), "konto:" + a["id"], a["id"] == acc.current)
+				_button(Rect2(q.end.x + 8, y, 80, rh - 6), "Usuń", "usun:" + a["id"])
+				y += rh
+			var bw := (w - 38.0) * 0.5
+			if acc.list.size() < acc.MAX:
+				_button(Rect2(r.position.x + 14, y + 8, bw, 42), "Nowe konto", "nowe", true)
+			else:
+				_t("Limit %d kont" % acc.MAX, Vector2(r.position.x + 14 + bw * 0.5, y + 35), 17, Color(PAPER, 0.7), 1)
+			_button(Rect2(r.end.x - 14 - bw, y + 8, bw, 42), "Wróć", "cofnij")
+		"nowe":
+			var r := Rect2(c.x - 260, minf(c.y - 130, sz.y * 0.16), 520, 236)       # wysoko: na telefonie pod spodem jest klawiatura
+			_panel(r, "NOWE KONTO")
+			_edit.position = r.position + Vector2(24, 72)
+			_edit.size = Vector2(472, 46)
+			_t(_err if _err != "" else "Nowa gra od zera, z osobnym postępem i zapisami.", Vector2(c.x, r.position.y + 146), 16, Color("#ff9d8a") if _err != "" else PAPER, 1)
+			_button(Rect2(r.position.x + 24, r.end.y - 62, 230, 44), "Utwórz", "utworz", true)
+			_button(Rect2(r.end.x - 254, r.end.y - 62, 230, 44), "Anuluj", "cofnij")
+		"zapisz", "wczytaj":
+			var slots: Array = acc.SLOTS if screen == "wczytaj" else acc.SLOTS.slice(1)
+			var h := 142.0 + slots.size() * 68.0
+			var r := Rect2(c.x - w * 0.5, c.y - h * 0.5, w, h)
+			_panel(r, "ZAPISZ GRĘ" if screen == "zapisz" else "WCZYTAJ GRĘ", acc.name_of(acc.current))
+			var y := r.position.y + 62
+			for s in slots:
+				var d := _summary(s)
+				var q := Rect2(r.position.x + 14, y, w - 28, 62)
+				var nm: String = "Autozapis" if s == "auto" else "Miejsce " + s
+				if d.is_empty() and screen == "wczytaj":
+					_plate(q, Color(1, 1, 1, 0.04), 7)
+					_t(nm, q.position + Vector2(16, 26), 19, Color(PAPER, 0.45))
+					_t("puste", q.position + Vector2(16, 48), 15, Color(PAPER, 0.45))
+				else:
+					_row(q, nm, _line(d) if not d.is_empty() else "puste", _when(d), "slot:" + s, false)
+				y += 68
+			_t(_err if _err != "" else "Zlecenie w toku nie zapisuje się: po wczytaniu weźmiesz je od nowa." if screen == "zapisz" else "Wczytany zapis zastąpi autozapis tego konta.", Vector2(c.x, y + 16), 15, Color("#ff9d8a") if _err != "" else Color(PAPER, 0.85), 1)
+			_button(Rect2(c.x - 110, y + 28, 220, 40), "Wróć", "cofnij")
+		"pytanie":
+			var lines := _wrap(_ask["text"], 19, 500.0)
+			var h := 100.0 + lines.size() * 26.0
+			var r := Rect2(c.x - 280, c.y - h * 0.5, 560, h)
+			_plate(r, TAR, 12, PAPER, 3)
+			for i in lines.size():
+				_t(lines[i], Vector2(c.x, r.position.y + 40 + i * 26), 19, PAPER, 1)
+			_button(Rect2(c.x + 8, r.end.y - 60, 240, 44), "Nie", "cofnij")         # pierwsza, wiec Enter nie kasuje przez pomylke
+			_button(Rect2(c.x - 248, r.end.y - 60, 240, 44), _ask["yes"], "tak", false, true)
+
+
+func _panel(r: Rect2, t: String, sub := "") -> void:
+	_plate(r, Color(0.075, 0.085, 0.10, 0.97), 12, PAPER, 3)
+	_t(t, r.position + Vector2(18, 44), 32, PAPER, 0, FONT_D)
+	if sub != "":
+		_t(sub, Vector2(r.end.x - 18, r.position.y + 42), 20, YELLOW, 2)
+
+
+func _row(q: Rect2, nm: String, line: String, when: String, act: String, cur: bool) -> void:
+	var i := _clicks.size()
+	if _moved and q.has_point(_mouse):
+		_sel = i
+	var on: bool = _sel == i and not (game.touch and not _moved)
+	_plate(q, Color(1, 1, 1, 0.17 if on else 0.08), 7, YELLOW if on else Color(YELLOW, 0.5) if cur else Color(0, 0, 0, 0), 2)
+	var m := q.size.y * 0.5
+	_t(nm, q.position + Vector2(16, m - 3), 19, YELLOW if cur else PAPER)
+	if cur:
+		_t("wybrane", q.position + Vector2(26 + _w(nm, 19), m - 4), 13, Color(YELLOW, 0.8))
+	_t(when, Vector2(q.end.x - 14, q.position.y + m - 4), 13, Color(PAPER, 0.75), 2)
+	_t(line, q.position + Vector2(16, m + 19), 15, Color(PAPER, 0.9))
+	_clicks.append([q, act])
+
+
+func _question(text: String, yes: String, act: Callable) -> void:
+	_ask = {"text": text, "yes": yes, "act": act, "back": screen}
+	open_screen("pytanie")
+
+
+func _do(a: String) -> void:
+	var acc = game.accounts
+	game.sfx.play("click")
+	var arg := a.get_slice(":", 1) if a.contains(":") else ""
+	match a.get_slice(":", 0):
+		"graj":
+			open_screen("")
+			game.start_game()
+		"wroc_gra":
+			game.state = "play"
+		"konta", "nowe", "wczytaj":
+			open_screen(a)
+		"zapisz":
+			open_screen(a)
+			if acc.current == "":
+				_err = "Najpierw załóż konto w menu głównym."
+		"zmien":
+			game.to_menu()
+			open_screen("konta")
+		"menu":
+			game.to_menu()
+			open_screen("")
+		"cofnij":
+			back()
+		"utworz":
+			var first: bool = acc.list.is_empty()
+			var e: String = game.create_account(_edit.text)
+			if e != "":
+				_err = e
+				_edit.grab_focus()
+				_edit.edit()
+				return
+			open_screen("")
+			if first:
+				game.start_game()
+		"konto":
+			if arg != acc.current:
+				game.use_account(arg)
+			open_screen("")
+		"usun":
+			_question("Usunąć konto „%s” razem ze wszystkimi zapisami? Tego nie da się cofnąć." % acc.name_of(arg), "Usuń konto", func():
+				game.remove_account(arg)
+				open_screen("konta" if not game.accounts.list.is_empty() else ""))
+		"slot":
+			var nm := "autozapis" if arg == "auto" else "miejsce " + arg
+			if screen == "zapisz":
+				var go := func():
+					if game.save_to(arg):
+						open_screen("")
+						game.state = "play"
+						message("Zapisano: %s." % nm)
+					else:
+						open_screen("zapisz")
+						_err = "Nie udało się zapisać. Sprawdź miejsce na dysku."
+				if _summary(arg).is_empty():
+					go.call()
+				else:
+					_question("Zastąpić zapis w: %s?" % nm, "Zastąp", go)
+			else:
+				var go := func():
+					open_screen("")
+					game.load_from(arg)
+				if game.state == "pause" or arg != "auto":
+					_question("Wczytać: %s? Bieżący postęp, którego nie masz w innym miejscu, przepadnie." % nm, "Wczytaj", go)
+				else:
+					go.call()
+		"tak":
+			(_ask["act"] as Callable).call()
 
 
 func _down(sz: Vector2) -> void:
@@ -824,7 +1118,9 @@ func shop_key(i: int) -> void:
 func click(p: Vector2) -> void:
 	for c in _clicks:
 		if (c[0] as Rect2).has_point(p):
-			if game.state == "shop":
+			if game.state == "menu" or game.state == "pause":
+				_do(c[1])
+			elif game.state == "shop":
 				if c[1] == "zamknij":
 					game.state = "play"
 				else:

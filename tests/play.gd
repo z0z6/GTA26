@@ -14,6 +14,7 @@ func _initialize() -> void:
 	g.set_process(false)
 	g.rng.seed = 11
 	g.start_game()
+	_accounts()
 	_weapons()
 	_traffic()
 	_chase()
@@ -68,6 +69,89 @@ func _heal() -> void:
 	g.player.stun = 0.0
 	if g.pcar != null:
 		g.pcar.hp = g.pcar.hp_max
+
+
+## Konta graczy: osobny postep, zapisy reczne, odczyt, usuwanie, przeniesienie starego zapisu, uszkodzony plik.
+func _accounts() -> void:
+	var A = g.accounts
+	A.root = "user://konta_test"
+	A.open("")
+	for a in A.list.duplicate():
+		A.remove(a["id"])
+	var f := FileAccess.open("user://stary_test.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify({"v": 1, "cash": 321.0, "debt": 12480.0, "pos": [10, 10], "ammo": {"piesci": -1}}))
+	f.close()
+	A.open("user://stary_test.json")
+	_check(A.list.size() == 1 and A.name_of(A.current) == "Gracz 1" and A.read("auto")["cash"] == 321.0, "stary zapis staje sie kontem „Gracz 1”")
+	A.open("user://stary_test.json")
+	_check(A.list.size() == 1, "  i nie przenosi sie drugi raz")
+	DirAccess.remove_absolute("user://stary_test.json.przeniesiony")
+	g.use_account(A.current)
+	_check(g.cash == 321.0 and g.debt == 1000.0, "  z dlugiem najwyzej 1000 zl")
+	_check(g.create_account("  Zenek  ") == "" and A.name_of(A.current) == "Zenek" and g.cash == 60.0 and g.missions.done.is_empty(), "nowe konto zaczyna od zera")
+	_check(A.create("zenek") != "" and A.create("   ") != "", "powtorzona i pusta nazwa sa odrzucane")
+	var zen: String = A.current
+	g.start_game()
+	# postep Zenka: inne miasto, pieniadze, zlecenie, szacun
+	g.load_region("mlawa")
+	g.cash = 777.0
+	g.debt = 1500.0
+	g.rep["kok"] = 33.0
+	g.missions.done["kok1"] = true
+	g.give("pistolet", 1.0)
+	g.day = 9
+	g.played = 4000.0
+	var pos: Vector2 = g.player.pos
+	_check(g.save_to("1"), "zapis w miejscu 1")
+	g.cash = 5.0
+	g.load_region("makow")
+	g.save_game()
+	_check(g.create_account("Halina") == "", "drugie konto")
+	var hal: String = A.current
+	g.start_game()
+	g.cash = 42.0
+	g.save_game()
+	g.use_account(zen)
+	_check(g.cash == 5.0 and g.world.region == "makow" and g.missions.done.has("kok1") and g.state == "menu", "powrot na konto Zenka: jego autozapis")
+	g.start_game()
+	g.missions.start(g.missions.LIST[0])
+	g.enter_vehicle(g.missions.car)
+	_check(g.load_from("1"), "odczyt miejsca 1 w trakcie jazdy i zlecenia")
+	_check(g.cash == 777.0 and g.debt == 1500.0 and g.rep["kok"] == 33.0 and g.day == 9 and g.world.region == "mlawa" and g.player.ammo.has("pistolet") and not g.player.ammo.has("rakieta")
+		and g.player.pos.distance_to(pos) < 3.0 and g.pcar == null and not g.missions.active() and g.player.visible and g.state == "play", "  caly stan wrocil")
+	_sim(2.0)
+	_check(not g.load_from("3"), "puste miejsce sie nie wczytuje")
+	g.use_account(hal)
+	_check(g.cash == 42.0 and not g.missions.done.has("kok1") and g.rep["kok"] == 0.0 and A.read("1").is_empty(), "konto Haliny nie widzi postepu Zenka")
+	A.select(zen)
+	g.save_to("1")
+	f = FileAccess.open(A.path("1"), FileAccess.WRITE)
+	f.store_string("{\"cash\": 7")
+	f.close()
+	_check(float(A.read("1").get("cash", 0.0)) == 777.0, "uszkodzony plik: czytana jest kopia poprzedniego zapisu")
+	var B = g.AccountsScript.new()
+	B.root = A.root
+	B.open("")
+	_check(B.list.size() == 3 and B.current == zen, "lista kont i ostatni wybor przetrwaly ponowne uruchomienie")
+	g.remove_account(zen)
+	_check(A.list.size() == 2 and not DirAccess.dir_exists_absolute(A.root + "/" + zen) and A.current != zen, "usuniecie konta razem z zapisami")
+	for i in 20:
+		A.create("Tlum %d" % i)
+	_check(A.list.size() == A.MAX, "limit %d kont" % A.MAX)
+	# menu: klikniecia we wszystkie ekrany
+	g.state = "menu"
+	for s in ["", "konta", "wczytaj", "nowe"]:
+		g.hud.open_screen(s)
+	g.hud.back()
+	_check(g.hud.screen == "konta" and g.hud.back() and not g.hud.back(), "cofanie w menu")
+	for a in A.list.duplicate():
+		A.remove(a["id"])
+	DirAccess.remove_absolute(A.root + "/konta.json")
+	DirAccess.remove_absolute(A.root + "/konta.json.bak")
+	DirAccess.remove_absolute(A.root)
+	_check(not DirAccess.dir_exists_absolute(A.root), "po tescie nie zostaja pliki")
+	g._restore({})
+	g.start_game()
 
 
 func _weapons() -> void:

@@ -16,7 +16,8 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 | Bieg / hamulec ręczny | Shift / spacja | BIEG / RĘCZNY |
 | Zmiana broni | Q, Tab, kółko | BROŃ |
 | Mapa, radio, klakson | M, R, H | MAPA |
-| Porzuć zlecenie, pora dnia, pauza | K, N, Esc | |
+| Porzuć zlecenie, pora dnia | K, N | |
+| Pauza, zapis, odczyt, konta | Esc | MENU |
 
 ## Co jest w grze
 
@@ -39,6 +40,8 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 - **16 broni**: m.in. Pierogomiot, granat z kiszonką, dmuchawa do liści, Porażka 230V, magnes złomiarza, Gołębnik, pachołek-bumerang,
   kosiarka-samobieżka, fotoradar przenośny, Pianobeton.
 - **33 zlecenia**: 8 wyjazdów i 25 z tablic ogłoszeń przy siedzibach frakcji (trzy progi szacunu) i finał po spłacie długu.
+- **Konta graczy**: do ośmiu kont na jednym urządzeniu, każde z osobnym postępem, autozapisem (co 30 s i przy wyjściu) i trzema
+  miejscami na zapisy ręczne. Konta są lokalne, bez hasła i bez internetu; zapis z wersji sprzed kont staje się kontem „Gracz 1”.
 - Jarmark (J), Kasa długu (K), przystanki PKS do szybkiej podróży, doba, deszcz, radio, automatyczny zapis.
 
 ## Mapa: skąd pochodzi i jak ją odświeżyć
@@ -77,6 +80,7 @@ Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission, bus, busm
 | `scripts/main.gd` | kontroler: dym, dług, zaludnianie, wejście, kamera, zapis |
 | `scripts/world.gd`, `roads.gd` | strumieniowanie mapy, kolizje, graf i siatki dróg |
 | `scripts/crowd.gd`, `events.gd` | zwykli ludzie i ich godziny (`LIFE`), rozkład wydarzeń (`WEEK`), mecz |
+| `scripts/accounts.gd` | konta graczy i pliki zapisu (`user://konta/`) |
 | `scripts/bus_ride.gd` | animacja przejazdu autobusem |
 | `scripts/scale_cfg.gd` | skala: metry na kafel, wzrost ludzi, długości aut |
 | `tools/build_world.py`, `make_audio.py`, `make_textures.py`, `make_logo.py` | budowa mapy, synteza dźwięku i tekstur, logo |

@@ -8,6 +8,7 @@ config/description="Maków Mazowiecki i okolice w promieniu 10 km. Mapa: autorzy
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.png"
+config/quit_on_go_back=false
 
 [display]
 

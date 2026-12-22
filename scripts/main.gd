@@ -21,6 +21,7 @@ const PostFxScript := preload("res://scripts/postfx.gd")
 const CrowdScript := preload("res://scripts/crowd.gd")
 const EventsScript := preload("res://scripts/events.gd")
 const BusRideScript := preload("res://scripts/bus_ride.gd")
+const AccountsScript := preload("res://scripts/accounts.gd")
 const EffectsScript := preload("res://scripts/effects.gd")
 const SHADOW_SHADER: Shader = preload("res://shaders/shadow.gdshader")
 
@@ -34,7 +35,6 @@ const CITY := {"makow": ["Maków Mazowiecki", "Makowa", "Makowie"], "pultusk": [
 	"mlawa": ["Mława", "Mławy", "Mławie"], "serock": ["Serock", "Serocka", "Serocku"]}
 const HEAT_STEPS := [6.0, 22.0, 42.0, 64.0, 86.0]
 const CAR_WEIGHTS := [10, 20, 20, 15, 12, 8, 7, 5, 4, 0]
-const SAVE := "user://szara_strefa.json"
 const GARAGE_COST := 250
 const PKS_COST := 15
 
@@ -52,6 +52,8 @@ var crowd
 var events
 var ride = null
 var routes := {}
+var accounts = AccountsScript.new()
+var played := 0.0                       # sekundy gry na tym koncie
 var day := 4                           # dzien gry; 0 = poniedzialek, zaczynamy w piatek
 var wstyd := 0                         # opinia zdobyta na goscinnych wystepach
 var drunk := 0.0
@@ -134,6 +136,7 @@ func _ready() -> void:
 		get_viewport().scaling_3d_scale = 0.8
 	var at := Vector2.INF
 	var reg := "makow"
+	var saved := {}
 	var forced := ""
 	for a in OS.get_cmdline_user_args():
 		var v := a.get_slice("=", 1)
@@ -180,7 +183,9 @@ func _ready() -> void:
 	add_child(world)
 	routes = BusRideScript.routes()
 	if _autoplay <= 0.0 and _demo == "" and _shot == "":
-		reg = _saved_region()
+		accounts.open()
+		saved = accounts.read("auto")
+		reg = _region_of(saved)
 	world.setup(reg)
 	flow = FlowScript.new(world)
 	combat = CombatScript.new()
@@ -201,7 +206,11 @@ func _ready() -> void:
 	player = PlayerScript.new()
 	add_child(player)
 	player.setup(world, start)
-	_load()
+	if not saved.is_empty():
+		var sp := _apply(saved)
+		if sp != Vector2.INF:
+			player.pos = world.find_start(Vector2i(sp))
+			player._sync()
 	if at != Vector2.INF:
 		player.pos = at
 		player._sync()
@@ -1057,7 +1066,7 @@ func _teleport_cleanup() -> void:
 
 
 ## Zmiana obszaru: nowe miasto z wlasna mapa.
-func load_region(id: String) -> void:
+func load_region(id: String, at := Vector2.INF) -> void:
 	for v in vehicles.duplicate():
 		remove_vehicle(v)
 	for q in pickups:
@@ -1068,7 +1077,12 @@ func load_region(id: String) -> void:
 	world.set_region(id)
 	_place_spots()
 	hud.region_changed()
-	player.pos = _free_near(world.roadside(world.station, 0.9), 0.8)
+	if at != Vector2.INF:
+		player.pos = world.find_start(Vector2i(at))
+	elif id == "makow" and state != "play":
+		player.pos = world.find_start(Vector2i(world.place_pos("Rynek")))
+	else:
+		player.pos = _free_near(world.roadside(world.station, 0.9), 0.8)
 	player._sync()
 	_teleport_cleanup()
 
@@ -1743,9 +1757,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
 		touch = true
 		if ev.pressed:
-			if state == "menu":
-				start_game()
-			elif state == "map" or state == "shop" or state == "bus":
+			if state in ["menu", "pause", "map", "shop", "bus"]:
 				hud.click(ev.position)
 			elif state == "play" and ev.position.x < get_viewport().get_visible_rect().size.x * 0.5:
 				joy_active = true
@@ -1763,9 +1775,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.device == InputEvent.DEVICE_ID_EMULATION:
 			return
 		if ev.button_index == MOUSE_BUTTON_LEFT:
-			if state == "menu" and ev.pressed:
-				start_game()
-			elif (state == "map" or state == "shop" or state == "bus") and ev.pressed:
+			if state in ["menu", "pause", "map", "shop", "bus"] and ev.pressed:
 				hud.click(ev.position)
 			else:
 				mouse_fire = ev.pressed and state == "play"
@@ -1777,6 +1787,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 			next_weapon(1)
 		return
 	if ev is InputEventKey and ev.pressed and not ev.echo:
+		if (state == "menu" or state == "pause") and not ev.keycode in [KEY_ESCAPE, KEY_P, KEY_BACK]:
+			hud.key(ev.keycode)
+			return
 		match ev.keycode:
 			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 				if state == "map":
@@ -1787,13 +1800,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 					hud.map_wheel(-1)
 				zoom = clampf(zoom * 1.15, 0.6, 1.8)
 			KEY_ENTER, KEY_KP_ENTER:
-				if state == "menu":
-					start_game()
-				else:
-					use()
-			KEY_SPACE:
-				if state == "menu":
-					start_game()
+				use()
 			KEY_E, KEY_F:
 				if state == "bus":
 					bus_skip()
@@ -1818,10 +1825,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				if missions.active():
 					missions.fail("Porzucone")
 			KEY_ESCAPE, KEY_P, KEY_BACK:
-				if state == "map" or state == "shop" or state == "pause":
-					state = "play"
-				elif state == "play":
-					state = "pause"
+				_back()
 			_:
 				if state == "shop" and ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
 					hud.shop_key(ev.keycode - KEY_1)
@@ -1901,7 +1905,7 @@ func start_game() -> void:
 		return
 	state = "play"
 	sfx.play("notify")
-	if stats["missions"] == 0 and _demo == "":
+	if stats["missions"] == 0 and played < 5.0 and _demo == "":
 		hud.headline("Szara Strefa", "Masz %s zł długu i sześć dych w kieszeni. Weź zlecenie z tablicy ogłoszeń: strzałka pokaże najbliższą. Dług rośnie powoli i donikąd się nie spieszy." % hud.fmt(debt))
 
 
@@ -1962,7 +1966,7 @@ func _night_target() -> float:
 
 func _update(dt: float) -> void:
 	time += dt
-	if _demo == "":
+	if _demo == "" and state != "menu":
 		clock += dt / DAY_LEN
 		_wrap_day()
 		rain_t -= dt
@@ -2020,6 +2024,7 @@ func _update(dt: float) -> void:
 
 
 func _play(dt: float) -> void:
+	played += dt
 	var g: int = world.gmina_at(player_pos())
 	if g != gmina and g > 0:
 		_cross_border(g)
@@ -2177,62 +2182,153 @@ func _update_shadows() -> void:
 
 
 # ------------------------------------------------------------------ zapis
-func save_game() -> void:
-	if _autoplay > 0.0 or _demo != "" or _shot != "":
-		return
+func _snapshot() -> Dictionary:
 	var p := player_pos()
-	var f := FileAccess.open(SAVE, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify({"v": 2, "region": world.region, "day": day, "wstyd": wstyd, "cash": cash, "debt": debt, "rep": rep, "done": missions.done, "ammo": player.ammo, "weapon": player.weapon,
-			"hp": player.hp, "armor": player.armor, "clock": clock, "pos": [p.x, p.y], "stats": stats}))
+	return {"v": 3, "region": world.region, "day": day, "wstyd": wstyd, "cash": cash, "debt": debt, "rep": rep, "done": missions.done, "ammo": player.ammo, "weapon": player.weapon,
+		"hp": player.hp, "armor": player.armor, "clock": clock, "pos": [p.x, p.y], "stats": stats, "heat": heat, "played": played, "at": int(Time.get_unix_time_from_system())}
 
 
-func _saved_region() -> String:
-	if FileAccess.file_exists(SAVE):
-		var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
-		if d is Dictionary and CITY.has(d.get("region", "")):
-			return d["region"]
-	return "makow"
+## Autozapis wybranego konta.
+func save_game() -> void:
+	accounts.write("auto", _snapshot())
 
 
-func _load() -> void:
-	if _autoplay > 0.0 or _demo != "" or _shot != "" or not FileAccess.file_exists(SAVE):
-		return
-	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
-	if not d is Dictionary:
-		return
-	cash = d.get("cash", cash)
-	debt = d.get("debt", debt)
-	day = int(d.get("day", day))
+## Zapis reczny w miejscu 1-3.
+func save_to(slot: String) -> bool:
+	var good: bool = accounts.write(slot, _snapshot())
+	if good:
+		save_game()
+	return good
+
+
+## Wczytuje zapis wybranego konta i od razu wraca do gry.
+func load_from(slot: String) -> bool:
+	var d: Dictionary = accounts.read(slot)
+	if d.is_empty():
+		return false
+	_restore(d)
+	state = "play"
+	save_game()
+	hud.message("Wczytano: %s." % ("autozapis" if slot == "auto" else "miejsce " + slot))
+	return true
+
+
+## Przelacza konto: swiat ustawia sie wedlug jego autozapisu, a nowe konto zaczyna od zera.
+func use_account(id: String) -> void:
+	accounts.select(id)
+	_restore(accounts.read("auto"))
+	state = "menu"
+
+
+func create_account(n: String) -> String:
+	var e: String = accounts.create(n)
+	if e == "":
+		_restore({})
+		save_game()
+		state = "menu"
+	return e
+
+
+func remove_account(id: String) -> void:
+	var was: String = accounts.current
+	accounts.remove(id)
+	if accounts.current != was:
+		_restore(accounts.read("auto"))
+
+
+func to_menu() -> void:
+	if state != "bus" and state != "down":
+		save_game()
+	mouse_fire = false
+	state = "menu"
+
+
+## Ustawia caly swiat wedlug zapisu; pusty zapis to nowa gra.
+func _restore(d: Dictionary) -> void:
+	if missions.active():
+		missions._cleanup()
+	if pcar != null:
+		pcar = null
+		sfx.engine(false)
+	player.visible = true
+	player.stun = 0.0
+	player.slow = 0.0
+	player.foam = 0.0
+	player.stamina = 1.0
+	player.ch.rotation.x = 0.0
+	player.ch.position.y = 0.0
+	btn_fire = false
+	btn_sprint = false
+	mouse_fire = false
+	joy_active = false
+	arrest = 0.0
+	unseen = 0.0
+	drunk = 0.0
+	rain = 0.0
+	rain_target = 0.0
+	_act_say = []
+	_wind_t = 150.0
+	_save_t = 30.0
+	var p := _apply(d)
+	load_region(_region_of(d), p)
+	night_cur = _night_target()
+	world.set_night(night_cur)
+	fade = 1.0
+
+
+static func _region_of(d: Dictionary) -> String:
+	return d.get("region", "makow") if CITY.has(d.get("region", "")) else "makow"
+
+
+## Przepisuje dane zapisu do gry i zwraca pozycje gracza (INF: start na Rynku).
+func _apply(d: Dictionary) -> Vector2:
+	cash = float(d.get("cash", 60.0))
+	debt = float(d.get("debt", DEBT_START))
+	day = int(d.get("day", 4))
+	clock = float(d.get("clock", 0.36))
 	wstyd = int(d.get("wstyd", 0))
-	var old: bool = int(d.get("v", 1)) < 2
-	if old:                                                # zapis sprzed nowej mapy: mniejszy dlug i start na Rynku
-		debt = minf(debt, DEBT_START)
-	for k in d.get("rep", {}):
-		if rep.has(k):
-			rep[k] = float(d["rep"][k])
-	missions.done = d.get("done", {})
-	player.ammo = {}
+	heat = clampf(float(d.get("heat", 0.0)), 0.0, 100.0)
+	played = float(d.get("played", 0.0))
+	for k in rep:
+		rep[k] = float(d.get("rep", {}).get(k, 0.0))
+	for k in stats:
+		stats[k] = int(d.get("stats", {}).get(k, 0))
+	missions.done = (d.get("done", {}) as Dictionary).duplicate()
+	player.ammo = {"piesci": -1}
 	for k in d.get("ammo", {}):
-		if Weapons.LIST.has(k):
+		if Weapons.LIST.has(k) and k != "piesci":
 			player.ammo[k] = int(d["ammo"][k])
-	player.ammo["piesci"] = -1
 	player.weapon = d.get("weapon", "piesci") if player.ammo.has(d.get("weapon", "")) else "piesci"
-	player.hp = maxf(30.0, d.get("hp", 100.0))
-	player.armor = d.get("armor", 0.0)
-	clock = d.get("clock", clock)
-	for k in d.get("stats", {}):
-		stats[k] = int(d["stats"][k])
-	if old:
-		return
-	var p := Vector2(d["pos"][0], d["pos"][1])
-	player.pos = world.find_start(Vector2i(p))
-	player._sync()
+	player.hp = maxf(30.0, float(d.get("hp", 100.0)))
+	player.armor = float(d.get("armor", 0.0))
+	if int(d.get("v", 3)) < 2:                              # zapis sprzed nowej mapy: mniejszy dlug i start na Rynku
+		debt = minf(debt, DEBT_START)
+		return Vector2.INF
+	return Vector2(d["pos"][0], d["pos"][1]) if d.has("pos") else Vector2.INF
 
 
-func reset_game() -> void:
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
-	get_tree().reload_current_scene()
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if accounts != null and accounts.current != "" and state in ["play", "pause", "map", "shop"]:
+			save_game()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and hud != null:      # przycisk Wstecz na Androidzie
+		if state == "menu" and hud.screen == "":
+			get_tree().quit()
+		else:
+			_back()
+
+
+## Esc / Wstecz: zamyka biezacy ekran albo wlacza pauze.
+func _back() -> void:
+	if state == "menu" or state == "pause":
+		if not hud.back() and state == "pause":
+			state = "play"
+	elif state == "map" or state == "shop":
+		state = "play"
+	elif state == "play":
+		mouse_fire = false
+		hud.open_screen("")
+		state = "pause"
 
 
 # ------------------------------------------------------------------ testy
@@ -2310,6 +2406,25 @@ func _run_demo() -> void:
 			bus_to(id)
 			for i in 300:
 				_bus_tick(0.03)
+		"konta", "zapisz", "pauza", "menu", "nowe":            # przykladowe konta w osobnym katalogu, prawdziwe zostaja nietkniete
+			accounts.root = "user://konta_demo"
+			for a in accounts.list.duplicate():
+				accounts.remove(a["id"])
+			accounts.open("")
+			for a in accounts.list.duplicate():
+				accounts.remove(a["id"])
+			for q in [["Zenek", "mlawa", 812.0, 1034.0, 9], ["Halina", "makow", 60.0, 1000.0, 0], ["Kuzyn z Karniewa", "serock", 15420.0, 0.0, 27]]:
+				accounts.create(q[0])
+				var d := _snapshot()
+				d.merge({"region": q[1], "cash": q[2], "debt": q[3], "played": 760.0 * (q[4] + 1), "day": 4 + q[4]}, true)
+				d["done"] = {}
+				for i in q[4]:
+					d["done"][str(i)] = true
+				accounts.write("auto", d)
+				accounts.write("1", d)
+			accounts.select("k1")
+			state = "pause" if _demo in ["zapisz", "pauza"] else "menu"
+			hud.open_screen({"menu": "", "pauza": ""}.get(_demo, _demo))
 		"busmap":
 			hud.map_mode = "bus"
 			state = "map"
