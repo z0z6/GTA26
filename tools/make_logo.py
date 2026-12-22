@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Logo Szarej Strefy: oryginalny rysunek wektorowy (SVG). Motywy: czerwona tarcza, blondyn z profilu, czarny kapelusz, ulice Mąkowa.
-Uzycie: python3 make_logo.py KATALOG_REPO KATALOG_WYJSCIOWY"""
+"""Logo Szarej Strefy: oryginalny rysunek wektorowy (SVG). Motyw: kwiat maku polnego w stylu portretow postaci (gruby tusz, dwa tony,
+promienie, raster) i tablica z nazwa gry. Uzycie: python3 tools/make_logo.py . katalog_wyjsciowy"""
 import json, math, os, random, subprocess, sys
 from fontTools.ttLib import TTFont
 from fontTools.pens.svgPathPen import SVGPathPen
@@ -16,19 +16,6 @@ def text(s, x, y, size, track=0, anchor="middle", skew=0.0):
         p = SVGPathPen(GS); GS[CM[ord(c)]].draw(TransformPen(p, (k, 0, skew * k, -k, px, y))); d.append(p.getCommands()); px += a
     return " ".join(d), w
 
-def shield(s=1.0, cx=800, cy=760):
-    P = [(-470, -560), (-160, -610, 160, -610, 470, -560), (500, -180, 470, 180, 300, 400), (200, 525, 90, 590, 0, 650), (-90, 590, -200, 525, -300, 400), (-470, 180, -500, -180, -470, -560)]
-    f = lambda q: " ".join(f"{cx + a * s:.1f},{cy + b * s:.1f}" for a, b in zip(q[::2], q[1::2]))
-    return "M" + f(P[0]) + "".join(" C" + f(q) for q in P[1:]) + "Z"
-
-def streets():
-    d = json.load(open(os.path.join(REPO, "data/roads.json"))); N = d["nodes"]; out = {0: [], 1: []}; cx, cy, k = 2395, 2385, 1.30
-    for w in d["ways"]:
-        if not w["d"] or w["k"] > 5: continue
-        q = [(800 + (N[2 * i] - cx) * k, 760 + (N[2 * i + 1] - cy) * k) for i in w["i"]]
-        if any(280 < x < 1320 and 100 < y < 1450 for x, y in q): out[0 if w["k"] <= 2 else 1].append("M" + "L".join(f"{x:.0f},{y:.0f}" for x, y in q))
-    return out
-
 def halftone(idn, col, step, r0, r1, x0, y0, x1, y1, fn):
     o = []; j = 0; y = y0
     while y < y1:
@@ -40,50 +27,106 @@ def halftone(idn, col, step, r0, r1, x0, y0, x1, y1, fn):
         y += step * .866; j += 1
     return f'<g fill="{col}">' + "".join(o) + "</g>"
 
-# ---- postac (uklad wlasny, patrzy w lewo)
-FACE = "M640,560 C628,590 616,612 613,636 C612,652 622,662 618,680 C606,712 574,748 552,782 C544,796 552,806 570,808 C584,810 596,812 598,822 C600,834 586,842 582,852 C579,862 590,868 602,870 C588,876 582,888 588,900 C593,910 604,914 602,926 C599,946 588,962 594,984 C602,1012 640,1030 684,1026 C742,1020 800,996 842,960 L1010,960 L1040,560 Z"
-NECK = "M706,1016 C716,1060 712,1100 690,1150 L960,1220 L1010,930 L840,940 Z"
-SHADE = "M842,960 C800,996 742,1020 684,1026 C660,1028 636,1022 620,1012 C700,1004 770,970 812,916 C842,876 846,800 842,700 L640,640 C634,610 640,585 648,560 L1040,560 L1010,960 Z"
-HAIR = "M812,560 C800,640 818,700 806,752 C846,790 836,850 850,900 C858,948 842,992 866,1040 C896,1090 968,1104 1024,1078 C1000,1072 988,1060 984,1046 C1030,1066 1090,1050 1118,1010 C1092,1014 1076,1006 1066,994 C1104,990 1130,950 1128,906 C1112,920 1098,920 1086,912 C1120,872 1118,790 1098,716 C1086,660 1070,610 1050,560 Z"
-HAIR_D = "M846,600 C850,690 846,760 866,830 C880,890 872,960 896,1024 C876,960 900,900 890,830 C880,750 884,680 878,600 Z M930,600 C948,700 930,790 956,870 C972,930 964,990 1004,1046 C984,980 1000,920 984,856 C968,780 978,690 966,600 Z M1020,600 C1046,690 1030,780 1052,850 C1064,900 1060,950 1066,994 C1080,940 1084,900 1074,850 C1062,780 1066,690 1044,600 Z"
-HAIR_L = "M824,610 C832,690 830,740 848,800 C844,740 852,680 846,606 Z M900,600 C914,690 906,770 926,850 C920,770 930,690 922,600 Z M990,600 C1010,690 1000,770 1022,850 C1016,770 1024,680 1008,600 Z"
-BRIM = "M470,604 C540,540 640,520 760,508 C900,494 1050,500 1168,470 C1186,470 1190,486 1176,500 C1080,590 960,606 840,612 C700,618 580,612 494,634 C470,638 456,622 470,604 Z"
-CROWN = "M640,528 C632,440 636,350 676,262 C690,232 726,236 760,254 C810,280 860,262 900,236 C944,208 990,232 1010,280 C1040,356 1052,430 1058,506 C920,560 760,560 640,528 Z"
-CROWN_D = "M900,236 C944,208 990,232 1010,280 C1040,356 1052,430 1058,506 C1010,526 950,538 900,542 C960,450 950,330 900,236 Z"
-BAND = "M642,470 C780,512 930,498 1053,442 C1056,464 1057,486 1058,506 C920,560 760,560 641,528 C640,508 640,490 642,470 Z"
-LENS = "M612,640 C660,628 730,634 776,648 C782,690 768,740 730,752 C690,764 650,752 634,722 C622,700 612,672 612,640 Z"
-COAT = "M560,1470 C566,1330 600,1230 672,1150 C700,1118 724,1090 744,1056 L800,1150 L1000,1010 C1030,1070 1080,1110 1150,1150 C1230,1200 1270,1300 1290,1470 Z"
-COLLAR = "M744,1050 C700,1090 650,1130 634,1200 L742,1300 L852,1150 C810,1130 770,1100 744,1050 Z"
-COLLAR2 = "M1014,980 C1000,1050 930,1120 838,1158 L880,1310 L1130,1180 C1100,1110 1060,1040 1014,980 Z"
+# ---- mak polny (rysunek wlasny)
+CX, CY = 800, 560
+PET, PET_D, PET_L, PET_X = "#e2322a", "#ab1a20", "#ff6e4e", "#7a1018"
+LEAF, LEAF_D = "#5f9a3c", "#3d6d2a"
 
-def figure(wd=13):
-    st = f'stroke="{INK}" stroke-width="{wd}" stroke-linejoin="round"'
-    a = [f'<path d="{COAT}" fill="#262a31" {st}/>', f'<path d="{NECK}" fill="#c98658" {st}/>', f'<path d="M700,1040 C780,1020 840,990 880,950 L990,950 L960,1180 L760,1160 Z" fill="#9c5f3c" clip-path="url(#neck)"/>',
-         f'<path d="{FACE}" fill="#eebd8e" {st}/>', f'<path d="{SHADE}" fill="#c98658" clip-path="url(#face)"/>',
-         '<path d="M560,786 C580,760 604,728 622,700 C632,730 622,776 604,806 C590,800 566,804 560,786 Z" fill="#ffd9b0"/>', '<path d="M604,936 C598,956 600,984 622,998 C640,986 636,946 604,936 Z" fill="#ffd9b0"/>',
-         f'<path d="M598,822 C612,826 622,820 626,806" fill="none" stroke="{INK}" stroke-width="8" stroke-linecap="round"/>', f'<path d="M598,871 C632,874 664,866 690,842" fill="none" stroke="{INK}" stroke-width="10" stroke-linecap="round"/>',
-         f'<path d="M690,842 C700,836 704,848 700,860" fill="none" stroke="{INK}" stroke-width="7" stroke-linecap="round"/>',
-         halftone("z", "#8a5236", 13, .3, 3.6, 624, 880, 850, 1020, lambda x, y: (y - 885) / 120 + (x - 700) / 420),
-         # zdzblo pszenicy
-         f'<path d="{HAIR}" fill="#f0c04a" {st}/>', f'<path d="{HAIR_D}" fill="#b87a22"/>', f'<path d="{HAIR_L}" fill="#ffe08a"/>',
-         f'<path d="M770,652 L880,664 L880,690 L772,680 Z" fill="{INK}"/>', f'<path d="{LENS}" fill="url(#lens)" stroke="{INK}" stroke-width="{wd}" stroke-linejoin="round"/>',
-         f'<g clip-path="url(#lensc)"><path d="M600,722 h200 v60 h-200 Z" fill="#3a1118"/><path d="M684,722 L700,722 L742,790 L640,790 Z" fill="{INK}"/><path d="M690,730 l4,0 l3,14 l-9,0 Z M686,750 l12,0 l4,18 l-20,0 Z" fill="{YEL}"/><path d="M606,722 v-16 h16 v-10 h12 v16 h18 v-22 l9,-14 l9,14 v32 Z M716,722 v-14 h14 v-12 h20 v10 h14 v16 h20 v10 Z" fill="#3a1118"/><path d="M640,630 L676,630 L640,760 L610,760 Z" fill="#fff" opacity=".34"/></g>',
-         f'<path d="{COLLAR2}" fill="#343a43" {st}/>', f'<path d="{COLLAR}" fill="#3d444f" {st}/>', f'<path d="M634,1200 L742,1300 L760,1276 L656,1180 Z M880,1310 L1130,1180 L1118,1152 L872,1278 Z" fill="{YEL}"/>',
-         f'<path d="{CROWN}" fill="#2a2c32" {st}/>', f'<path d="{CROWN_D}" fill="{INK}"/>', '<path d="M668,470 C664,400 676,330 702,280 C712,262 728,270 724,290 C704,350 700,410 704,482 Z" fill="#555b66"/>',
-         f'<path d="{BAND}" fill="{RED}" stroke="{INK}" stroke-width="8"/>', f'<path d="M900,498 C960,488 1010,466 1053,442 C1056,464 1057,486 1058,506 C1010,526 950,538 900,542 Z" fill="{RED3}"/>',
-         f'<path d="{BRIM}" fill="#1f2126" {st}/>', '<path d="M506,594 C570,554 660,540 770,530 C880,520 990,520 1080,506 C960,540 860,546 760,554 C660,562 570,574 506,594 Z" fill="#555b66"/>']
-    return "".join(a)
+def smooth(p, closed=True):
+    """Gladka krzywa przez punkty (Catmull-Rom -> Bezier)."""
+    n = len(p); g = (lambda i: p[i % n]) if closed else (lambda i: p[max(0, min(n - 1, i))]); d = f"M{p[0][0]:.1f},{p[0][1]:.1f}"
+    for i in range(n if closed else n - 1):
+        a, b, c, e = g(i - 1), g(i), g(i + 1), g(i + 2)
+        d += f" C{b[0] + (c[0] - a[0]) / 6:.1f},{b[1] + (c[1] - a[1]) / 6:.1f} {c[0] - (e[0] - b[0]) / 6:.1f},{c[1] - (e[1] - b[1]) / 6:.1f} {c[0]:.1f},{c[1]:.1f}"
+    return d + (" Z" if closed else "")
+
+def petal(idn, mid, half, R, seed, squash=.90, wd=13, blotch=True):
+    """Platek: szeroki wachlarz z pofalowanym brzegiem. mid = kierunek w stopniach (0 w prawo, 90 w dol)."""
+    r = random.Random(seed); ph = r.uniform(0, 6.3); f = lambda a, q: (CX + q * math.cos(a), CY + q * math.sin(a) * squash)
+    A = lambda u: math.radians(mid + half * u); rim = lambda u: R * (1 - .20 * abs(u) ** 3.2) * (1 + .030 * math.sin(u * 7.5 + ph) + .016 * math.sin(u * 17 + ph * 2))
+    us = [-1 + 2 * i / 22 for i in range(23)]; edge = [f(A(u), rim(u)) for u in us]
+    d = smooth([f(A(-.35), 26)] + [f(A(-.93), R * .42), f(A(-1.02), R * .66)] + edge + [f(A(1.02), R * .66), f(A(.93), R * .42)] + [f(A(.35), 26)])
+    lum = lambda u: math.cos(A(u) - math.radians(222))          # swiatlo z lewej gory
+    side = 1 if lum(.8) < lum(-.8) else -1
+    sh = smooth([f(A(side * .10), 40), f(A(side * .30), R * .45), f(A(side * .22), R * .72), f(A(side * .46), R * .86), f(A(side * .52), R * 1.15), f(A(side * 1.4), R * 1.25), f(A(side * 1.5), R * .5)])
+    hi = smooth([f(A(-side * u), R * q) for u, q in ((.80, .60), (.84, .80), (.62, .925), (.30, .955), (.52, .87), (.70, .74))])
+    o = f'<clipPath id="{idn}"><path d="{d}"/></clipPath><path d="{d}" fill="{PET}" stroke="{INK}" stroke-width="{wd}" stroke-linejoin="round"/><g clip-path="url(#{idn})"><path d="{sh}" fill="{PET_D}"/><path d="{hi}" fill="{PET_L}"/>'
+    for i in range(9):                                          # faldki od nasady i od brzegu
+        u = -.84 + 1.68 * i / 8 + r.uniform(-.05, .05); a = r.uniform(.36, .44); b = r.uniform(.60, .80)
+        o += f'<path d="{smooth([f(A(u), R * a), f(A(u * 1.03 + .02), R * (a + b) / 2), f(A(u * 1.02), R * b)], False)}" fill="none" stroke="{PET_X}" stroke-width="{wd * .42:.1f}" stroke-linecap="round" opacity=".8"/>'
+        if i % 2: o += f'<path d="{smooth([f(A(u + .06), R * 1.02), f(A(u + .04), R * .93), f(A(u + .05), R * r.uniform(.82, .88))], False)}" fill="none" stroke="{INK}" stroke-width="{wd * .5:.1f}" stroke-linecap="round"/>'
+    c = f(A(0), R * .30)
+    o += halftone("p", PET_X, 17, 0, 6.6, c[0] - R * .75, c[1] - R * .75, c[0] + R * .75, c[1] + R * .75, lambda x, y: 1.45 - math.hypot(x - CX, (y - CY) / squash) / (R * .46))
+    if blotch:
+        o += f'<path d="{smooth([f(A(-.42), 20), f(A(-.60), R * .27), f(A(-.40), R * .43), f(A(-.16), R * .415), f(A(0), R * .435), f(A(.18), R * .415), f(A(.42), R * .43), f(A(.60), R * .27), f(A(.42), 20)])}" fill="#17101a"/>'
+        o += f'<path d="{smooth([f(A(-.42), R * .30), f(A(-.30), R * .365), f(A(-.20), R * .345)], False)}" fill="none" stroke="#5a3f66" stroke-width="{wd * .55:.1f}" stroke-linecap="round"/>'
+    return o + f'</g><path d="{d}" fill="none" stroke="{INK}" stroke-width="{wd}" stroke-linejoin="round"/>'
+
+def heart(wd=13):
+    """Srodek kwiatu: wieniec precikow i makowka z gwiazda znamion."""
+    r = random.Random(3); o = ""; f = lambda a, q: (CX + q * math.cos(a), CY + 2 + q * math.sin(a) * .90)
+    for ring, n, q0 in ((0, 26, 128), (1, 20, 100)):
+        for i in range(n):
+            a = 2 * math.pi * (i + ring * .5) / n + r.uniform(-.05, .05); q = q0 + r.uniform(-9, 9); x, y = f(a, q); x0, y0 = f(a + r.uniform(-.1, .1), 40)
+            o += f'<path d="M{x0:.0f},{y0:.0f} L{x:.0f},{y:.0f}" stroke="#4b3556" stroke-width="4.5"/><ellipse cx="{x:.1f}" cy="{y:.1f}" rx="12.5" ry="8.5" transform="rotate({math.degrees(a) + 90 + r.uniform(-25, 25):.0f} {x:.1f} {y:.1f})" fill="{"#2c1d35" if ring == 0 else "#3d2a49"}" stroke="{INK}" stroke-width="4"/><circle cx="{x - 3:.1f}" cy="{y - 3:.1f}" r="2.6" fill="#a98bb8"/>'
+    pt = [f(2 * math.pi * i / 40, 66 + (4.5 if i % 4 == 0 else -1.5 if i % 4 == 2 else 1)) for i in range(40)]; d = smooth(pt)
+    o += f'<clipPath id="cap"><path d="{d}"/></clipPath><path d="{d}" fill="#a9c464" stroke="{INK}" stroke-width="{wd * .9:.1f}"/><g clip-path="url(#cap)"><path d="M{CX + 14},{CY - 80} C{CX + 44},{CY - 20} {CX + 30},{CY + 40} {CX - 30},{CY + 80} L{CX + 90},{CY + 90} L{CX + 90},{CY - 80} Z" fill="#7a9a44"/><path d="M{CX - 50},{CY - 8} C{CX - 46},{CY - 34} {CX - 28},{CY - 48} {CX - 8},{CY - 52}" fill="none" stroke="#d9ea9c" stroke-width="9" stroke-linecap="round"/></g>'
+    for i in range(10):
+        x, y = f(2 * math.pi * i / 10 - .3, 53); o += f'<path d="M{CX},{CY + 2} L{x:.1f},{y:.1f}" stroke="#2c1d35" stroke-width="10.5" stroke-linecap="round"/>'
+    return o + f'<circle cx="{CX}" cy="{CY + 2}" r="11" fill="#2c1d35"/><path d="{d}" fill="none" stroke="{INK}" stroke-width="{wd * .9:.1f}"/>'
+
+def stem(p, w=26, wd=13, hairs=True, seed=1):
+    r = random.Random(seed); d = smooth(p, False); o = ""
+    if hairs:                                                   # mak polny ma szorstka, owlosiona lodyge
+        for (x0, y0), (x1, y1) in zip(p, p[1:]):
+            L = math.hypot(x1 - x0, y1 - y0); nx, ny = -(y1 - y0) / L, (x1 - x0) / L
+            for i in range(int(L / 20)):
+                t = (i + .5) / (L / 20); s = -1 if i % 2 else 1; x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t; h = w * .5 + r.uniform(13, 20)
+                o += f'<path d="M{x:.0f},{y:.0f} L{x + nx * s * h:.0f},{y + ny * s * h - 5:.0f}" stroke="{INK}" stroke-width="4.5" stroke-linecap="round"/>'
+    return o + f'<path d="{d}" fill="none" stroke="{INK}" stroke-width="{w + 2 * wd * .8:.0f}" stroke-linecap="round"/><path d="{d}" fill="none" stroke="{LEAF}" stroke-width="{w}" stroke-linecap="round"/><path d="{d}" fill="none" stroke="{LEAF_D}" stroke-width="{w * .36:.0f}" stroke-linecap="round" transform="translate({w * .28:.0f} 0)"/>'
+
+def leaf(x, y, ang, L, seed, wd=13, flip=1):
+    """Pierzasto wcinany lisc."""
+    r = random.Random(seed); a = math.radians(ang); T = lambda u, v: (x + u * math.cos(a) - v * math.sin(a), y + u * math.sin(a) + v * math.cos(a)); bend = lambda u: flip * 46 * (u / L) ** 2 * (L / 330)
+    top, bot = [], []; n = 5
+    for i in range(n):
+        u = L * (.14 + .17 * i); h = L * (.27 - .036 * i) * r.uniform(.9, 1.1); q = L * .038
+        top += [T(u - L * .055, bend(u) - q), T(u + L * .115, bend(u + L * .11) - h), T(u + L * .075, bend(u) - q * 1.25)]; bot += [T(u - L * .055, bend(u) + q), T(u + L * .115, bend(u + L * .11) + h), T(u + L * .075, bend(u) + q * 1.25)]
+    pt = [T(0, 0)] + top + [T(L, bend(L))] + bot[::-1]; d = "M" + " L".join(f"{p:.1f},{q:.1f}" for p, q in pt) + " Z"
+    low = [T(0, 0)] + [T(L * k / 8, bend(L * k / 8)) for k in range(1, 9)] + bot[::-1]; dl = "M" + " L".join(f"{p:.1f},{q:.1f}" for p, q in low) + " Z"; mid = smooth([T(L * k / 6, bend(L * k / 6)) for k in range(6)], False)
+    return f'<path d="{d}" fill="{LEAF}" stroke="{INK}" stroke-width="{wd}" stroke-linejoin="round"/><path d="{dl}" fill="{LEAF_D}"/><path d="{d}" fill="none" stroke="{INK}" stroke-width="{wd * .8:.0f}" stroke-linejoin="round"/><path d="{mid}" fill="none" stroke="{INK}" stroke-width="{wd * .5:.1f}" stroke-linecap="round"/>'
+
+def bud(x, y, rot, k=1.0, wd=13):
+    """Zwieszony pak: zielone, owlosione dzialki, w szparze widac czerwien."""
+    r = random.Random(8); o = f'<g transform="translate({x} {y}) rotate({rot}) scale({k})">'
+    for i in range(18):
+        a = 2 * math.pi * i / 18; o += f'<path d="M{44 * math.cos(a):.0f},{66 + 70 * math.sin(a):.0f} L{(62 + r.uniform(0, 9)) * math.cos(a):.0f},{66 + (90 + r.uniform(0, 9)) * math.sin(a):.0f}" stroke="{INK}" stroke-width="5" stroke-linecap="round"/>'
+    d = "M0,-12 C44,-8 62,44 52,92 C44,130 20,148 0,150 C-20,148 -44,130 -52,92 C-62,44 -44,-8 0,-12 Z"
+    return o + f'<path d="{d}" fill="{LEAF}" stroke="{INK}" stroke-width="{wd}"/><path d="M10,-8 C48,0 58,48 49,92 C42,124 20,142 4,146 C28,104 30,40 10,-8 Z" fill="{LEAF_D}"/><path d="M-14,18 C-24,60 -20,108 2,146 C8,110 6,56 -14,18 Z" fill="{PET}" stroke="{INK}" stroke-width="{wd * .6:.0f}" stroke-linejoin="round"/><path d="M-38,40 C-42,58 -42,78 -38,94" fill="none" stroke="#a8d077" stroke-width="8" stroke-linecap="round"/></g>'
+
+def plant(wd=13):
+    """Caly kwiat: lodyga, liscie, pak i cztery platki."""
+    o = stem([(800, 700), (812, 850), (800, 980), (786, 1240)], 30, wd, seed=2) + stem([(790, 1200), (900, 1010), (1040, 905), (1118, 885), (1150, 925)], 20, wd, seed=5) + bud(1152, 930, -8, .86, wd)
+    o += leaf(800, 1010, 206, 330, 4, wd, -1) + leaf(806, 1050, -22, 235, 6, wd, 1)
+    o += petal("pb", -90, 74, 372, 11, wd=wd) + petal("pl", 172, 62, 380, 21, wd=wd) + petal("pr", 8, 62, 380, 34, wd=wd) + petal("pf", 90, 66, 338, 47, wd=wd)
+    return o + heart(wd)
+
+FR = (412, 118, 776, 1010)                                      # ramka jak przy portretach postaci: x, y, szerokosc, wysokosc
+BG, BG2 = "#17706c", "#238a80"
+
+def rays(x, y, R=1300):
+    return "".join(f'<path d="M{x},{y} L{x + R * math.cos(t):.0f},{y + R * math.sin(t):.0f} L{x + R * math.cos(t + .16):.0f},{y + R * math.sin(t + .16):.0f} Z" fill="{BG2}"/>' for t in [k * math.pi / 10 + .05 for k in range(20)])
+
+def field(x, y, w, h):
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{BG}"/>' + rays(CX, CY) + f'<g opacity=".38">{halftone("f", INK, 23, 0, 9.5, x, y + h * .42, x + w, y + h, lambda a, b: (b - y - h * .45) / (h * .6))}</g>'
 
 def defs():
-    return f'''<defs><clipPath id="sh"><path d="{shield(.90)}"/></clipPath><clipPath id="top"><path d="{shield(.90)} M0,0 H1600 V700 H0 Z"/></clipPath><clipPath id="neck"><path d="{NECK}"/></clipPath><clipPath id="face"><path d="{FACE}"/></clipPath><clipPath id="lensc"><path d="{LENS}"/></clipPath>
-<linearGradient id="lens" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2a6a"/><stop offset=".45" stop-color="#d9435f"/><stop offset=".78" stop-color="#ffb347"/></linearGradient>
-<linearGradient id="field" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dc2f36"/><stop offset="1" stop-color="{RED2}"/></linearGradient></defs>'''
+    x, y, w, h = FR
+    return f'<defs><clipPath id="fr"><rect x="{x}" y="{y}" width="{w}" height="{h}" rx="34"/></clipPath><clipPath id="low"><path d="M{x},{CY} H{x + w} V{y + h} H{x} Z M0,0 H1700 V{CY} H0 Z M0,{CY} H1700 V{y + h} H0 Z"/></clipPath></defs>'
 
 def badge(wd=13):
-    s = streets()
-    return f'''<path d="{shield(1.045)}" fill="{INK}"/><path d="{shield(1.0)}" fill="{CREAM}"/><path d="{shield(.935)}" fill="{INK}"/><path d="{shield(.90)}" fill="url(#field)"/>
-<g clip-path="url(#sh)"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="{' '.join(s[1])}" stroke="{RED3}" stroke-width="5" opacity=".75"/><path d="{' '.join(s[0])}" stroke="{RED3}" stroke-width="15"/><path d="{' '.join(s[0])}" stroke="#ef6a55" stroke-width="3" stroke-dasharray="14 12"/></g>
-{halftone("f", RED3, 22, .2, 8.5, 330, 700, 1280, 1420, lambda x, y: (y - 760) / 560)}<g transform="translate(92 74) scale(.90)">{figure(wd)}</g></g>'''
+    x, y, w, h = FR; b = lambda g, r, c: f'<rect x="{x - g}" y="{y - g}" width="{w + 2 * g}" height="{h + 2 * g}" rx="{r}" fill="{c}"/>'
+    return b(34, 62, INK) + b(22, 52, CREAM) + b(9, 40, INK) + f'<g clip-path="url(#fr)">{field(x, y, w, h)}</g><g clip-path="url(#low)"><g transform="translate({CX} 600) scale(1.13) translate({-CX} -600)">{plant(wd)}</g></g>'
 
 def plate():
     rnd = random.Random(4); X0, X1, Y0, Y1 = 62, 1538, 1062, 1356; sk = 26
@@ -101,31 +144,21 @@ def plate():
 <clipPath id="tx"><path d="{t}"/></clipPath><g clip-path="url(#tx)"><path d="M0,1222 H1600 V1400 H0 Z" fill="#cfc4ab"/>{halftone("t", "#cfc4ab", 14, .2, 6.6, 60, 1160, 1545, 1226, lambda x, y: (y - 1160) / 62)}<path d="{' '.join(cr)}" fill="none" stroke="#6d675b" stroke-width="4" stroke-linejoin="round"/></g>
 <rect x="488" y="1368" width="624" height="84" rx="16" fill="{INK}"/><rect x="496" y="1376" width="608" height="68" rx="11" fill="#fff"/><rect x="502" y="1382" width="596" height="56" rx="8" fill="{GREEN}"/><path d="{text("MĄKÓW MAZOWIECKI", 800, 1431, 46, 7)[0]}" fill="#fff"/>'''
 
-def svg(body, vb="0 0 1600 1600", extra=""):
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}">{defs()}{extra}{body}</svg>'
-os.makedirs(OUT, exist_ok=True)
+def svg(body, vb="0 0 1600 1600"):
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}">{defs()}{body}</svg>'
+
 def horizontal():
-    t, w = text("SZARA STREFA", 1010, 800, 420, 9, anchor="start", skew=.09); b, bw = text("MĄKÓW MAZOWIECKI", 0, 0, 74, 12)
-    x = 1010 + w / 2
-    return f'''<g transform="translate(-300 60) scale(.92)">{badge(14)}</g><path d="{t}" transform="translate(12 15)" fill="{INK}" stroke="{INK}" stroke-width="26" stroke-linejoin="round"/><path d="{t}" fill="{INK}" stroke="{INK}" stroke-width="22" stroke-linejoin="round"/><path d="{t}" fill="{CREAM}"/>
-<clipPath id="th"><path d="{t}"/></clipPath><g clip-path="url(#th)"><path d="M1000,655 H3400 V820 H1000 Z" fill="#cfc4ab"/>{halftone("t", "#cfc4ab", 20, .2, 9.6, 1000, 560, 1040 + w + 60, 660, lambda x, y: (y - 560) / 90)}</g>
-<rect x="{x-bw/2-46:.0f}" y="876" width="{bw+92:.0f}" height="128" rx="24" fill="{INK}"/><rect x="{x-bw/2-35:.0f}" y="887" width="{bw+70:.0f}" height="106" rx="16" fill="#fff"/><rect x="{x-bw/2-27:.0f}" y="895" width="{bw+54:.0f}" height="90" rx="11" fill="{GREEN}"/><path d="{text("MĄKÓW MAZOWIECKI", x, 972, 74, 12)[0]}" fill="#fff"/>''', w
+    t, w = text("SZARA STREFA", 1330, 760, 420, 9, anchor="start", skew=.09); b, bw = text("MĄKÓW MAZOWIECKI", 0, 0, 74, 12); x = 1330 + w / 2
+    return f'''{badge(14)}<path d="{t}" transform="translate(12 15)" fill="{INK}" stroke="{INK}" stroke-width="26" stroke-linejoin="round"/><path d="{t}" fill="{INK}" stroke="{INK}" stroke-width="22" stroke-linejoin="round"/><path d="{t}" fill="{CREAM}"/>
+<clipPath id="th"><path d="{t}"/></clipPath><g clip-path="url(#th)"><path d="M1300,615 H3800 V780 H1300 Z" fill="#cfc4ab"/>{halftone("t", "#cfc4ab", 20, .2, 9.6, 1300, 520, 1360 + w + 60, 620, lambda x, y: (y - 520) / 90)}</g>
+<rect x="{x-bw/2-46:.0f}" y="836" width="{bw+92:.0f}" height="128" rx="24" fill="{INK}"/><rect x="{x-bw/2-35:.0f}" y="847" width="{bw+70:.0f}" height="106" rx="16" fill="#fff"/><rect x="{x-bw/2-27:.0f}" y="855" width="{bw+54:.0f}" height="90" rx="11" fill="{GREEN}"/><path d="{text("MĄKÓW MAZOWIECKI", x, 932, 74, 12)[0]}" fill="#fff"/>''', w
 
-def mono(c, light=False):
-    """Jeden kolor: pieczatka, haft, znak wodny."""
-    m = [FACE, HAIR]
-    t, _ = text("SZARA STREFA", 800, 1360, 236, 6, skew=.09)
-    r = f'''<mask id="m"><rect width="1600" height="1600" fill="#000"/><path d="{shield(1.0)}" fill="#fff"/><path d="{shield(.94)}" fill="#000"/><path d="{shield(.90)}" fill="#fff"/>
-<g clip-path="url(#sh)"><path d="{' '.join(streets()[0])}" fill="none" stroke="#000" stroke-width="8"/><g transform="translate(92 74) scale(.90)" stroke="#000" stroke-width="26" stroke-linejoin="round"><path d="{NECK}" fill="#000"/><path d="{FACE}" fill="#000" stroke-width="8"/><path d="{HAIR}" fill="#000"/>
-<path d="M598,871 C632,874 664,866 690,842" fill="none" stroke="#fff" stroke-width="11"/><path d="{HAIR_D}" fill="#fff" stroke="none"/><path d="{CROWN}" fill="#000" stroke="none"/><path d="{CROWN}" fill="#fff" stroke="none" transform="translate(42 20) scale(.95)"/><path d="{BAND}" fill="#000" stroke="none"/><path d="{BRIM}" fill="#fff"/><path d="{LENS}" fill="#fff" stroke="none"/><path d="M640,650 L668,650 L642,730 L628,712 Z" fill="#000" stroke="none"/><path d="M770,652 L880,664 L880,690 L772,680 Z" fill="#fff" stroke="none"/></g></g>
-<rect x="0" y="1168" width="1600" height="432" fill="#000"/><path d="{t}" fill="#000" stroke="#000" stroke-width="56" stroke-linejoin="round"/><path d="{t}" fill="#fff"/></mask><rect width="1600" height="1600" fill="{c}" mask="url(#m)"/>'''
-    if light:                                        # na ciemne tlo: twarz i wlosy jasne, pole tarczy przezroczyste
-        a, b = r.index(f'<path d="{shield(.90)}"'), r.index('<rect x="0" y="1168"')
-        r = r[:a] + r[a:b].replace("#fff", "@").replace("#000", "#fff").replace("@", "#000") + r[b:]
-    return r
+def icon():
+    """Ikona: sam kwiat na promieniach."""
+    x, y, s = 330, 90, 940; r = 180
+    return f'<clipPath id="ic"><rect x="{x}" y="{y}" width="{s}" height="{s}" rx="{r}"/></clipPath><g clip-path="url(#ic)">{field(x, y, s, s)}{plant(17)}</g><rect x="{x + 13}" y="{y + 13}" width="{s - 26}" height="{s - 26}" rx="{r - 13}" fill="none" stroke="{INK}" stroke-width="26"/>'
 
-open(f"{OUT}/logo.svg", "w").write(svg(badge() + plate(), "20 90 1560 1390"))
-open(f"{OUT}/ikona.svg", "w").write(svg(f'<g transform="translate(-0 0)"><rect x="250" y="90" width="1100" height="1100" rx="210" fill="url(#field)"/><clipPath id="ic"><rect x="250" y="90" width="1100" height="1100" rx="210"/></clipPath><g clip-path="url(#ic)"><g fill="none" stroke="{RED3}" stroke-linecap="round"><path d="{" ".join(streets()[0])}" stroke-width="16"/><path d="{" ".join(streets()[1])}" stroke-width="5" opacity=".7"/></g><g transform="translate(10 -28)">{figure(17)}</g></g><rect x="264" y="104" width="1072" height="1072" rx="198" fill="none" stroke="{INK}" stroke-width="28"/></g>', "250 90 1100 1100"))
-
-h, w = horizontal(); open(f"{OUT}/logo_poziome.svg", "w").write(svg(h, f"-70 90 {1010+w+70+60:.0f} 1390".replace("1390", "1290")))
-open(f"{OUT}/logo_mono_czarne.svg", "w").write(svg(mono("#14100f"), "60 110 1480 1320")); open(f"{OUT}/logo_mono_biale.svg", "w").write(svg(mono("#ffffff", True), "60 110 1480 1320"))
+os.makedirs(OUT, exist_ok=True)
+open(f"{OUT}/logo.svg", "w").write(svg(badge() + plate(), "20 74 1560 1406"))
+open(f"{OUT}/ikona.svg", "w").write(svg(icon(), "330 90 940 940"))
+h, w = horizontal(); open(f"{OUT}/logo_poziome.svg", "w").write(svg(h, f"340 60 {1330 + w + 60 - 340:.0f} 1130"))

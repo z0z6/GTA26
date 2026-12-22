@@ -945,10 +945,10 @@ func _menu(sz: Vector2) -> void:
 		_end()
 		return
 	var c := sz * 0.5
-	var lh := minf(sz.y * 0.60, sz.x * 0.60 * LOGO.get_height() / LOGO.get_width())
+	var lh := minf(sz.y * 0.57, sz.x * 0.60 * LOGO.get_height() / LOGO.get_width())
 	var lw := lh * LOGO.get_width() / LOGO.get_height()
 	draw_texture_rect(LOGO, Rect2(c.x - lw * 0.5, sz.y * 0.02, lw, lh), false)
-	var y := sz.y * 0.655
+	var y := sz.y * 0.635
 	var acc = game.accounts
 	if acc.current == "":
 		_t("Załóż konto gracza, żeby zapisywać postęp.", Vector2(c.x, y), 18, PAPER, 1, null, 5)
@@ -964,8 +964,9 @@ func _menu(sz: Vector2) -> void:
 	if game.touch:
 		help = ["Lewa strona ekranu: ruch i jazda. Po prawej: ogień, użyj, bieg, broń, a okazja i koperta, gdy są w zasięgu. U góry: mapa i menu z zapisem."]
 	for i in help.size():
-		_t(help[i], Vector2(c.x, y + 132 + i * 23), 15, PAPER, 1, null, 4)
-	_t("Mapa: © autorzy OpenStreetMap (ODbL). Frakcje, partie, kluby i postacie są zmyślone.", Vector2(c.x, sz.y - 12), 13, Color(PAPER, 0.8), 1, null, 3)
+		_t(help[i], Vector2(c.x, y + 124 + i * 19), 14, PAPER, 1, null, 4)
+	_t("Gra jest satyrą. Nazwy, wydarzenia, instytucje i postacie są zmyślone. Gra nie jest powiązana z żadną gminą, urzędem ani firmą.", Vector2(c.x, sz.y - 21), 12, Color(PAPER, 0.9), 1, null, 3)
+	_t("Układ ulic i terenu: © autorzy OpenStreetMap, licencja ODbL 1.0 (openstreetmap.org/copyright)", Vector2(c.x, sz.y - 6), 11, Color(PAPER, 0.75), 1, null, 3)
 	_end()
 
 

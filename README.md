@@ -109,6 +109,9 @@ Presety: Android, Web, Windows 64- i 32-bit, Linux (`export_presets.cfg`). Godot
 
 ## Licencje
 
-Układ ulic, budynków i terenów: © autorzy OpenStreetMap, licencja ODbL (https://www.openstreetmap.org/copyright); atrybucja jest widoczna w grze.
-Frakcje, partie, kluby, firmy, marki i postacie są zmyślone. Dźwięk i muzyka są oryginalne, syntezowane w `tools/make_audio.py` i `tools/make_music.py`, portrety postaci rysuje `tools/make_heroes.py`, a tekstury w `tools/make_textures.py`.
-Czcionki Anton i Oswald: SIL Open Font License 1.1 (`fonts/OFL-*.txt`).
+Gra jest satyrą. Nazwy miejscowości, wydarzenia, instytucje, partie, kluby, firmy i postacie są zmyślone, a gra nie jest powiązana z żadną
+gminą, urzędem ani firmą.
+
+- **Dane mapy** (`data/`, `data_src/buildings.json`, `data_src/makow_grid.png`): © autorzy OpenStreetMap, Open Database License 1.0. Warunki i opis zmian: `data/LICENSE.md`.
+- **Kod, grafika, logo, muzyka i dźwięki**: oryginalne, powstają ze skryptów w `tools/`. Licencja danych mapy ich nie obejmuje.
+- **Czcionki** Anton i Oswald: SIL Open Font License 1.1 (`fonts/OFL-*.txt`).
