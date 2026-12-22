@@ -1,0 +1,53 @@
+name: Mapy świata gry (OpenStreetMap)
+
+# Ręcznie: pobiera wyciągi Geofabrik (Mazowsze + Warmia i Mazury dla okolic Mławy), wycina 8 obszarów, buduje mapy gry
+# i trasy autobusów, a wynik zapisuje w gałęzi, z której uruchomiono workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: mapy
+
+jobs:
+  mapy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          pip install -q numpy opencv-python-headless scipy pillow osmium
+      - name: Pobierz wyciągi Geofabrik
+        run: |
+          mkdir -p /tmp/osm && cd /tmp/osm
+          for r in mazowieckie warminsko-mazurskie; do
+            curl -fsSL -A "szara-strefa-map-build" -o $r.pbf https://download.geofabrik.de/europe/poland/$r-latest.osm.pbf
+            osmium extract -b 20.15,52.30,22.00,53.35 -s smart $r.pbf -o $r-cut.osm.pbf && rm $r.pbf
+          done
+          osmium merge mazowieckie-cut.osm.pbf warminsko-mazurskie-cut.osm.pbf -o all.osm.pbf
+          ls -la
+      - name: Wytnij obszary
+        run: |
+          python3 tools/build_world.py bbox | while read id box; do
+            osmium extract -b $box -s smart /tmp/osm/all.osm.pbf -o /tmp/osm/$id.osm.pbf
+          done
+          osmium tags-filter /tmp/osm/all.osm.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified \
+            wr/landuse=forest,residential wr/natural=wood,water n/place=village,town,city -o /tmp/osm/trasy.osm.pbf
+          ls -la /tmp/osm
+      - name: Zbuduj mapy
+        run: |
+          for id in pultusk przasnysz ciechanow rozan ostroleka mlawa serock makow; do python3 tools/build_world.py region $id /tmp/osm/$id.osm.pbf; done
+          python3 tools/build_world.py routes /tmp/osm/trasy.osm.pbf
+          ls -la data/regions data/routes.json
+      - name: Zapisz w repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data/regions data/routes.json
+          git commit -m "Mapy 8 miast, powiatu makowskiego i trasy autobusów (OpenStreetMap)" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME" && git push
