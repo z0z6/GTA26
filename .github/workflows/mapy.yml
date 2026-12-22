@@ -26,7 +26,8 @@ jobs:
         run: |
           mkdir -p /tmp/osm && cd /tmp/osm
           for r in mazowieckie warminsko-mazurskie; do
-            curl -fsSL -A "szara-strefa-map-build" -o $r.pbf https://download.geofabrik.de/europe/poland/$r-latest.osm.pbf
+            curl -fSL -4 --retry 6 --retry-delay 30 --retry-all-errors --connect-timeout 40 -A "szara-strefa-map-build (github.com/z0z6/GTA26)" \
+              -o $r.pbf https://download.geofabrik.de/europe/poland/$r-latest.osm.pbf
             osmium extract -b 20.15,52.30,22.00,53.35 -s smart $r.pbf -o $r-cut.osm.pbf && rm $r.pbf
           done
           osmium merge mazowieckie-cut.osm.pbf warminsko-mazurskie-cut.osm.pbf -o all.osm.pbf
