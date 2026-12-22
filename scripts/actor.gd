@@ -40,6 +40,9 @@ var think_t := 0.0
 var orbit := 1.0
 var push := Vector2.ZERO
 var label := ""
+var post := false                   # policjant na kontroli drogowej: stoi, dopoki nie ma dymu
+var vid := 0                        # ktory glos ma ta osoba
+var _foot := 0.0
 var _scream := 0.0
 
 
@@ -63,6 +66,7 @@ func setup(g, faction: String, p: Vector2, opt := {}) -> void:
 	ch.setup(m["mesh"], m["scale"])
 	radius = 0.24 * ScaleCfg.PEOPLE * float(m["scale"])
 	orbit = 1.0 if game.rng.randf() < 0.5 else -1.0
+	vid = game.rng.randi() % 60
 	if fac == "ped":
 		spd = game.rng.randf_range(0.55, 0.95)
 		hp = 25.0
@@ -94,6 +98,11 @@ func speak(t: String, dur := 2.2) -> void:
 		return
 	say = t
 	say_t = dur
+	game.sfx.voice(vid, pos, t.length() > 24, base_sc())
+
+
+func base_sc() -> float:
+	return ch.base_scale if ch != null else 1.0
 
 
 func alarm(from: Vector2, panic := 1.0) -> void:
@@ -236,6 +245,12 @@ func tick(dt: float) -> void:
 			_move(Vector2(-mv.y, mv.x) * orbit * sp * dt)
 			if game.rng.randf() < dt * 2.0:
 				orbit = -orbit
+	if mv != Vector2.ZERO:
+		_foot += sp * dt
+		if _foot > 0.85:
+			_foot = 0.0
+			if pos.distance_squared_to(game.cam_pos) < 60.0:
+				game.sfx.step(pos, 0.10)
 	ch.animate(sp if mv != Vector2.ZERO else 0.0, dt)
 	ch.face(facing, dt)
 	position = Vector3(pos.x, 0, pos.y)
@@ -329,6 +344,8 @@ func _fighter(dt: float) -> Array:
 		var aw: Vector2 = (pos - game.player_pos()).normalized()
 		facing = aw
 		return [aw, _speed() * 1.15]
+	if post and game.heat_level() == 0:
+		return [Vector2.ZERO, 0.0]
 	if target == null:
 		timer -= dt
 		if timer <= 0.0:

@@ -5,7 +5,7 @@ extends Node3D
 const Models := preload("res://scripts/models.gd")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 const SHADER: Shader = preload("res://shaders/crowd.gdshader")
-const KINDS := ["npc", "npc", "npc", "npc", "npc", "npc", "npc", "npc", "npc", "kid", "kid", "kid", "med", "fanA", "fanB", "plA", "plB", "ref"]
+const KINDS := ["npc", "npc", "npc", "npc", "npc", "npc", "npc", "npc", "npc", "kid", "kid", "kid", "med", "fanA", "fanB", "plA", "plB", "ref", "worker"]
 const CAP := 64                     # osob na jeden model
 const NEAR := 70.0                  # w tej odleglosci miejsce ozywa
 const FAR := 52.0
@@ -31,6 +31,8 @@ const LIFE := {
 	"fuel": [4, 2.5, [0, 2, 3, 5], [[5, 23, 1.0, "rsn"]]],
 	"drug": [5, 2.5, [1, 4, 6, 8], [[8, 20, 1.0, "rs"]]],
 	"castle": [12, 7.0, [0, 1, 2, 3, 4, 9, 10], [[9, 18, 1.0, "rsn"]]],
+	"disc": [10, 3.5, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10], [[6.5, 15, 0.6, "rs"], [15, 19.5, 1.0, "rs"], [19.5, 22, 0.4, "rs"], [8, 20, 0.35, "n"]]],
+	"pharm": [4, 2.0, [1, 4, 6, 8], [[8, 20, 1.0, "rs"]]],
 	"stop": [8, 1.2, [0, 1, 2, 3, 4, 5, 9], [[5.5, 8.2, 1.0, "r"], [8.2, 14, 0.3, "rsn"], [14, 17, 0.9, "r"], [17, 22, 0.25, "rsn"]]],
 }
 

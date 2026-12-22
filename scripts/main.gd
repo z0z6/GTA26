@@ -22,6 +22,9 @@ const CrowdScript := preload("res://scripts/crowd.gd")
 const EventsScript := preload("res://scripts/events.gd")
 const BusRideScript := preload("res://scripts/bus_ride.gd")
 const AccountsScript := preload("res://scripts/accounts.gd")
+const RoadlifeScript := preload("res://scripts/roadlife.gd")
+const HeroesScript := preload("res://scripts/heroes.gd")
+const Shops := preload("res://scripts/shops.gd")
 const EffectsScript := preload("res://scripts/effects.gd")
 const SHADOW_SHADER: Shader = preload("res://shaders/shadow.gdshader")
 
@@ -52,6 +55,19 @@ var crowd
 var events
 var ride = null
 var routes := {}
+var roadlife
+var heroes
+var hero := ""                          # wybrana postac (heroes.gd), pusty napis = jeszcze nie wybrana
+var hs := {}                            # stan postaci: zapas towaru, murki, naladowanie, prawo jazdy...
+var points := 0                         # punkty karne
+var boost := 0.0                        # po krysztalku: szybko, potem zjazd
+var crash := 0.0
+var recover := 0.0                      # rekonwalescencja po platnym leczeniu
+var dlg := {}                           # otwarte okno rozmowy: {title, text, opts: [[napis, akcja, aktywne]], col}
+var shop_kind := "kram"                 # kram, bron, disc:<siec>
+var _bribe_cd := 0.0
+var _cd_day := -1
+var _breath_t := 0.0
 var accounts = AccountsScript.new()
 var played := 0.0                       # sekundy gry na tym koncie
 var day := 4                           # dzien gry; 0 = poniedzialek, zaczynamy w piatek
@@ -65,7 +81,7 @@ var player
 var pcar = null                        # pojazd prowadzony przez gracza
 var cam: Camera3D
 var cam_pos := Vector2.ZERO
-var state := "menu"                    # menu, play, down (SOR/dolek), map, shop, pause, bus
+var state := "menu"                    # menu, play, down (SOR/dolek), map, shop, pause, bus, dialog
 var time := 0.0
 var clock := 0.36                      # 0..1 pora doby
 var night_cur := 0.0
@@ -153,6 +169,8 @@ func _ready() -> void:
 			reg = v
 		elif a.begins_with("--hour="):
 			clock = float(v) / 24.0
+		elif a.begins_with("--hero="):
+			hero = v
 		elif a.begins_with("--day="):
 			day = int(v)
 		elif a.begins_with("--demo="):
@@ -195,22 +213,29 @@ func _ready() -> void:
 	missions.game = self
 	items = Models.items()
 	_make_meshes()
-	_place_spots()
 	crowd = CrowdScript.new()
 	add_child(crowd)
 	crowd.setup(self)
+	_place_spots()
 	events = EventsScript.new()
 	add_child(events)
 	events.setup(self)
+	roadlife = RoadlifeScript.new()
+	add_child(roadlife)
+	roadlife.setup(self)
+	heroes = HeroesScript.new()
+	heroes.game = self
 	var start: Vector2 = world.find_start(Vector2i(world.place_pos("Rynek")))
 	player = PlayerScript.new()
 	add_child(player)
 	player.setup(world, start)
+	player.stepped.connect(func(): sfx.step(player.pos, 0.30))
 	if not saved.is_empty():
 		var sp := _apply(saved)
 		if sp != Vector2.INF:
 			player.pos = world.find_start(Vector2i(sp))
 			player._sync()
+	player.dress(hero)
 	if at != Vector2.INF:
 		player.pos = at
 		player._sync()
@@ -280,7 +305,7 @@ func _place_spots() -> void:
 			_spot(hq[f], "board", f, "Tablica: " + Factions.LIST[f]["name"], Color(Factions.LIST[f]["col"]))
 		c = world.place_pos("Rynek")
 		_spot(world.roadside(c + Vector2(-9, 5), 0.8), "kasa", "", "Kasa: spłata długu", Color("#58a058"))
-		_spot(world.roadside(world.place_pos("Jarmark"), 0.9), "shop", "", "Jarmark: broń i różności", Color("#b0508a"))
+		_spot(world.roadside(world.place_pos("Jarmark"), 0.9), "shop", "", "Jarmark: apteczki i różności", Color("#b0508a"))
 		_spot(world.roadside(c + Vector2(14, -10), 0.8), "shop", "", "Budka z różnościami", Color("#b0508a"))
 		_spot(world.roadside(world.place_pos("Osiedle Królów Polskich"), 0.4), "garage", "", "Garaże na osiedlu", Color("#3f7fd0"))
 		for v in ["Jankowo", "Karniewo", "Stary Szelków", "Czerwonka Włościańska", "Pomaski Wielkie", "Szlasy-Łozino", "Krasnosielc", "Sypniewo", "Rzewnie", "Młynarze", "Płoniawy-Bramura"]:
@@ -300,6 +325,17 @@ func _place_spots() -> void:
 	var g: Vector2 = world.poi_pos("garage")
 	if g != Vector2.INF and g.distance_to(c) < 700.0:
 		_spot(world.roadside(g, 0.4), "garage", "", "Warsztat u Zenka" if home else "Warsztat", Color("#3f7fd0"))
+	var gun: Vector2 = c + (Vector2(-34, -26) if home else Vector2(26, 30))
+	_spot(world.roadside(gun, 0.85), "bron", "", "Sklep z bronią „U Wujka Stacha”", Color("#c0392b"))
+	var cl: Vector2 = world.poi_pos("clinic")
+	if cl == Vector2.INF or cl.distance_to(c) > 700.0:
+		cl = world.poi_pos("hospital")
+	if cl == Vector2.INF or cl.distance_to(c) > 900.0:
+		cl = c + Vector2(-22, 30)
+	_spot(crowd.door(cl) if crowd != null else world.roadside(cl, 0.8), "clinic", "", "Przychodnia: leczenie za pieniądze", Color("#e8f4f4"))
+	if home:
+		_spot(act_place("office:0"), "urzad", "", "Urząd: sprawy urzędowe", Color("#8a93a0"))
+	_place_discounts()
 	_spot(world.roadside(world.station, 0.8), "dworzec", "", "Dworzec PKS: " + CITY[world.region][0], Color("#1f55b5"))
 	if home:
 		_spot(world.roadside(world.station + Vector2(4, 3), 1.1), "gosc", "", "Tablica: Na gościnnych występach", Color("#e8761f"))
@@ -314,6 +350,27 @@ func _place_spots() -> void:
 					break
 			if free:
 				_spot(world.roadside(pl[1], 0.6), "pks", "", "Przystanek: " + pl[0], Color("#e8e4da"))
+
+
+## Dyskonty i sklepiki stoja tam, gdzie prawdziwe sklepy spozywcze z mapy.
+func _place_discounts() -> void:
+	var src: Array = world.poi.get("disc", [])
+	if src.is_empty():                                       # starsza mapa bez rozpoznanych sieci
+		src = world.poi.get("shop", [])
+	var n := 0
+	for q in src:
+		var id: String = Shops.chain_of(q, int(q[0].x * 7.0 + q[0].y * 13.0))
+		var p: Vector2 = crowd.door(q[0])
+		var clash := false
+		for s in spots:
+			if s["kind"] != "pks" and s["pos"].distance_squared_to(p) < 1.6:
+				clash = true
+		if clash:
+			p = _free_near(p, 1.8)
+		_spot(p, "disc", id, Shops.CHAINS[id][0], Color(Shops.CHAINS[id][2]))
+		n += 1
+		if n >= 160:
+			break
 
 
 ## Najblizsze rynku rondo z mapy.
@@ -358,6 +415,29 @@ func _spot(p: Vector2, kind: String, f: String, label: String, col: Color) -> vo
 			for k in 6:
 				mb.box(Vector3(-0.36 + k * 0.145, 0.5, 0.06), Vector3(0.145, 0.03, 0.56), col if k % 2 == 0 else Color("#f2eee2"))
 			mb.box(Vector3(0, 0.30, 0.185), Vector3(0.5, 0.12, 0.01), Color(1.0, 0.9, 0.6, 0.5))
+		"bron":
+			mb.box(Vector3(0, 0.26, 0), Vector3(0.9, 0.52, 0.42), Color("#3b4038"))
+			mb.box(Vector3(0, 0.55, 0.04), Vector3(1.0, 0.05, 0.56), col)
+			mb.box(Vector3(0, 0.585, 0.04), Vector3(0.62, 0.02, 0.10), Color("#f4f1e6"))
+			mb.box(Vector3(0.20, 0.585, 0.13), Vector3(0.10, 0.02, 0.16), Color("#f4f1e6"))
+			mb.box(Vector3(0, 0.30, 0.215), Vector3(0.6, 0.16, 0.01), Color(1.0, 0.85, 0.5, 0.5))
+		"clinic":
+			mb.box(Vector3(0, 0.26, 0), Vector3(0.7, 0.52, 0.3), Color("#f2f4f4"))
+			mb.box(Vector3(0, 0.535, 0), Vector3(0.38, 0.03, 0.12), Color(0.85, 0.15, 0.15, 0.6))
+			mb.box(Vector3(0, 0.535, 0), Vector3(0.12, 0.031, 0.28), Color(0.85, 0.15, 0.15, 0.6))
+			mb.box(Vector3(0, 0.28, 0.155), Vector3(0.4, 0.2, 0.01), Color(0.8, 0.95, 1.0, 0.5))
+		"urzad":
+			mb.box(Vector3(0, 0.30, 0), Vector3(0.5, 0.60, 0.22), Color("#c9c2b4"))
+			mb.box(Vector3(0, 0.42, 0.115), Vector3(0.36, 0.20, 0.01), Color(0.75, 0.9, 1.0, 0.5))
+			mb.box(Vector3(0, 0.615, 0), Vector3(0.56, 0.04, 0.28), Color("#c8372d"))
+			mb.box(Vector3(0, 0.638, -0.06), Vector3(0.56, 0.01, 0.14), Color("#f4f1e6"))
+			mb.cylinder_y(Vector3(0, 0.008, 0.35), 0.24, 0.006, glow, 0.0, 14)
+		"disc":
+			mb.box(Vector3(-0.42, 0.34, 0), Vector3(0.05, 0.68, 0.05), Color("#7a7d80"))
+			mb.box(Vector3(0.42, 0.34, 0), Vector3(0.05, 0.68, 0.05), Color("#7a7d80"))
+			mb.box(Vector3(0, 0.70, 0), Vector3(1.24, 0.06, 0.42), Color(col.r, col.g, col.b, 0.7))
+			for k in 3:
+				mb.box(Vector3(0.62 + k * 0.10, 0.12, 0.12), Vector3(0.05, 0.16, 0.22), Color("#b8bec6"))
 		"garage":
 			mb.box(Vector3(0, 0.012, 0), Vector3(1.3, 0.008, 1.3), Color("#23272d"))
 			for k in 4:
@@ -389,6 +469,17 @@ func _spot(p: Vector2, kind: String, f: String, label: String, col: Color) -> vo
 	if kind == "pks":
 		_pks_mesh = mesh
 	_spot_node(p, mesh)
+	if kind == "disc":                                       # szyld z nazwa sieci
+		var l := Label3D.new()
+		l.text = label.to_upper()
+		l.font = preload("res://fonts/Anton-Regular.ttf")
+		l.font_size = 32
+		l.pixel_size = minf(0.0100, 1.12 / maxf(1.0, l.font.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x))
+		l.outline_size = 0
+		l.modulate = Color(Shops.CHAINS[f][3])
+		l.position = Vector3(0, 0.735, 0)
+		l.rotation.x = -PI * 0.5
+		_spot_nodes.back().add_child(l)
 
 
 func _spot_node(p: Vector2, mesh: Mesh) -> void:
@@ -435,6 +526,19 @@ func act_place(k: String) -> Vector2:
 	if k == "dworzec":
 		return _free_near(world.roadside(world.station, 0.8), 0.6)
 	var c: Vector2 = world.center
+	if k.begins_with("office:"):                               # N-ty urzad od srodka miasta
+		var list := []
+		for q in world.poi.get("office", []):
+			var far := true
+			for o in list:
+				if o.distance_to(q[0]) < 12.0:
+					far = false
+			if far and q[0].distance_to(c) < 700.0:
+				list.append(q[0])
+		if list.is_empty():
+			return world.roadside(c, 0.5)
+		var d0: Vector2 = crowd.door(list[int(k.substr(7)) % list.size()])
+		return d0 if not world.blocked(d0, 0.2) else _free_near(d0, 1.0)
 	if k.begins_with("poi:"):
 		var want := k.substr(4)
 		for alt in [want, {"drug": "shop", "market": "arcade", "office": "church", "bar": "shop", "park": "school"}.get(want, "shop")]:
@@ -473,8 +577,15 @@ func on_act(s: Dictionary) -> void:
 		drunk = maxf(drunk, float(s["drunk"]))
 		hud.message("Świat zaczyna lekko falować.")
 	if s.has("cash"):
-		earn(float(s["cash"]), player.pos)
-	sfx.play("notify")
+		var v := float(s["cash"])
+		if v >= 0.0:
+			earn(v, player.pos)
+		else:                                                  # oplata: czego nie ma w kieszeni, idzie do dlugu
+			var got := minf(cash, -v)
+			cash -= got
+			debt += -v - got
+			add_float("%d zł opłaty" % int(v), player.pos, Color("#ffb3a3"), 2.0)
+	sfx.play(s.get("snd", "notify"))
 
 
 const WSTYD := ["Anonimowy", "Kojarzony", "Rozpoznawalny", "Niesławny", "Legenda dworca"]
@@ -485,6 +596,8 @@ func wstyd_level() -> int:
 
 
 func add_wstyd(n: int) -> void:
+	if n > 0:
+		n = int(ceil(n * mod("wstyd", 1.0)))
 	if n == 0:
 		return
 	var l0 := wstyd_level()
@@ -513,6 +626,264 @@ func ped_line() -> String:
 
 func rep_of(f: String) -> float:
 	return rep.get(f, 0.0)
+
+
+## Cecha wybranej postaci (heroes.gd) albo wartosc domyslna.
+func mod(k: String, def: float) -> float:
+	return float(HeroesScript.LIST[hero]["mod"].get(k, def)) if HeroesScript.LIST.has(hero) else def
+
+
+func hp_max() -> float:
+	return mod("hp", 100.0)
+
+
+func kmh() -> int:
+	return int(absf(pcar.speed) * ScaleCfg.METRES_PER_TILE * 3.6 * 0.72) if pcar != null else 0
+
+
+## Alkohol: chwiejny krok, troche zdrowia dla obszczymurka, promile na kontroli.
+func drink(sec: float) -> void:
+	drunk = minf(150.0, drunk + sec)
+	if mod("booze_hp", 0.0) > 0.0:
+		player.hp = minf(hp_max(), player.hp + mod("booze_hp", 0.0))
+	sfx.play("gulp")
+
+
+func _sway() -> float:
+	return minf(1.0, drunk / 15.0) * mod("drunk", 1.0)
+
+
+# ------------------------------------------------------------------ rozmowy
+func dialog(d: Dictionary) -> void:
+	dlg = d
+	state = "dialog"
+	mouse_fire = false
+	btn_fire = false
+	heroes.hold = false
+	sfx.voice(hash(d["title"]), player_pos(), true)
+	hud.open_dialog()
+
+
+func dialog_pick(i: int) -> void:
+	if state != "dialog" or i < 0 or i >= (dlg["opts"] as Array).size():
+		return
+	var o: Array = dlg["opts"][i]
+	if o.size() > 2 and not o[2]:
+		sfx.play("deny")
+		return
+	sfx.play("click")
+	dlg = {}
+	state = "play"
+	(o[1] as Callable).call()
+
+
+func in_queue() -> bool:
+	return missions.active() and missions.step_data()["t"] == "queue" and missions.st.get("in", false)
+
+
+func office_open() -> bool:
+	var h := clock * 24.0
+	return day % 7 < 5 and h >= 7.5 and h < 15.5
+
+
+## Urzad zamkniety: mozna przeczekac do otwarcia, wiec sprawa nigdy nie utknie.
+func office_closed() -> void:
+	var wd := day % 7
+	var why := "Dziś nieczynne: weekend. Kartka wisi od poniedziałku." if wd >= 5 else "Urząd czynny 7:30 do 15:30. Właśnie nie jest."
+	dialog({"title": "Zamknięte", "text": why + " Na schodach siedzi już pierwszy kolejkowicz z termosem.", "col": Color("#8a93a0"), "opts": [
+		["Czekaj z termosem do otwarcia", func():
+			if clock * 24.0 >= 7.5 or day % 7 >= 5:
+				day += 1
+			while day % 7 >= 5:
+				day += 1
+			clock = 7.55 / 24.0
+			fade = 1.0
+			drunk = 0.0
+			events.tick(0.0)
+			hud.message("%s, 7:33. Jesteś pierwszy w kolejce. Znaczy, trzeci." % events.DAYS[day % 7].capitalize())
+			missions.st["in"] = false],
+		["Wrócę później", func(): pass]]})
+
+
+# ------------------------------------------------------------------ lapowki i kontrole
+func bribe_cost() -> int:
+	return int((70.0 + 90.0 * heat_level() + debt * 0.01) * mod("bribe", 1.0) / 10.0) * 10
+
+
+## Funkcjonariusz, ktoremu da sie wcisnac koperte (prewencja i WOR nie biora).
+func bribe_target():
+	if pcar != null or state != "play" or heat_level() == 0 or heat_level() > 3 or _bribe_cd > 0.0:
+		return null
+	var best = null
+	var bd := 2.2
+	for a in actors:
+		if a.fac in ["policja", "straz"] and a.state != "ko" and a.pos.distance_to(player.pos) < bd:
+			bd = a.pos.distance_to(player.pos)
+			best = a
+	return best
+
+
+func bribe_chance() -> float:
+	return clampf(0.74 - 0.10 * heat_level() + mod("bribe_p", 0.0) - 0.03 * wstyd_level(), 0.15, 0.95)
+
+
+func try_bribe() -> void:
+	var a = bribe_target()
+	if a == null:
+		return
+	var c := bribe_cost()
+	if cash < c:
+		hud.message("„%d złotych albo jedziemy”. W kieszeni masz mniej." % c)
+		sfx.play("deny")
+		_bribe_cd = 3.0
+		return
+	_bribe_cd = 14.0
+	if rng.randf() < bribe_chance():
+		cash -= c
+		sfx.play("bribe")
+		calm_law()
+		a.speak(["Miłego dnia, obywatelu.", "Niczego nie widziałem.", "Zgubił pan kopertę. O, dziękuję."][rng.randi() % 3], 3.0)
+		hud.message("Koperta zmieniła właściciela: %d zł. Służby mają nagle inne pilne sprawy." % c)
+	else:
+		cash -= c * 0.5
+		sfx.play("whistle")
+		a.speak("Próba przekupstwa? Do protokołu!", 3.0)
+		crime(18.0, player.pos)
+		add_wstyd(1)
+
+
+## Sluzby odpuszczaja: dym znika, a ci, ktorzy gonili, wracaja do swoich spraw.
+func calm_law() -> void:
+	heat = 0.0
+	arrest = 0.0
+	unseen = 0.0
+	for a in actors:
+		if a.is_law():
+			a.target = null
+			a.angry = 0.0
+			a.home = a.pos + (a.pos - player_pos()).normalized() * 9.0
+	for v in vehicles:
+		if v.mode == "block" and v.siren and not v.keep:
+			v.mode = "parked"
+			v.siren = false
+
+
+## Punkty karne; po 24 prawo jazdy zostaje w urzedzie.
+func add_points(n: int) -> void:
+	points += n
+	if points >= 24 and not hs.get("nolic", false):
+		hs["nolic"] = true
+		hud.message("%d punkty karne: prawo jazdy zatrzymane. Odzyskasz je w urzędzie, jeśli masz cierpliwość." % points if points == 24 else "Punktów karnych: %d. Prawo jazdy zatrzymane, odzyskasz je w urzędzie, jeśli masz cierpliwość." % points)
+
+
+func promile() -> float:
+	return snappedf(minf(3.4, drunk * 0.024), 0.01)
+
+
+func traffic_stop() -> void:
+	var pm := promile()
+	var c := int(clampf(140.0 + pm * 260.0, 140.0, 900.0) * mod("bribe", 1.0) / 10.0) * 10
+	dialog({"title": "Kontrola drogowa", "text": "„%s, młodszy aspirant Krawężnik. Kontrola trzeźwości, proszę dmuchać, aż zapiszczy.”" % ("Dzień dobry" if clock > 0.25 and clock < 0.75 else "Dobry wieczór"), "col": Color("#1f55b5"), "opts": [
+		["Dmuchaj w alkomat", func():
+			sfx.play("breath")
+			_breath(pm)],
+		["Wręcz kopertę: %d zł" % c, func(): _stop_bribe(c, pm), cash >= c],
+		["Gaz do dechy", _stop_flee]]})
+
+
+func _breath(pm: float) -> void:
+	var c := int(clampf(160.0 + pm * 260.0, 160.0, 900.0) * mod("bribe", 1.0) / 10.0) * 10
+	if pm >= 0.2:
+		dialog({"title": "%s promila" % str(pm).replace(".", ","), "text": "„Alkomat poprosił o zakąskę. Auto zostaje, mandat 600 zł, a pan z nami.” Pasażer z zatrzymanego Mikrusa bije ci brawo.", "col": Color("#c8372d"), "opts": [
+			["Przyjmij mandat i idź pieszo", func():
+				debt += 600.0
+				add_points(15)
+				var v = pcar
+				_leave_car()
+				v.own = false
+				v.stall = 60.0
+				add_wstyd(3)
+				sfx.play("ticket")
+				hud.message("Mandat 600 zł dopisany do długu, 15 punktów. Wytrzeźwiej, zanim znów siądziesz za kółkiem.")
+				save_game()],
+			["Wręcz kopertę: %d zł" % c, func(): _stop_bribe(c, pm), cash >= c],
+			["Gaz do dechy", _stop_flee]]})
+	elif hs.get("nolic", false) and rng.randf() < 0.7:
+		dialog({"title": "0,00, ale…", "text": "„Trzeźwy jak niemowlę. Tylko prawo jazdy ma pan zatrzymane za punkty.”", "col": Color("#c8372d"), "opts": [
+			["Przyjmij mandat 300 zł", func():
+				debt += 300.0
+				sfx.play("ticket")
+				hud.message("Mandat 300 zł. Sprawę z prawem jazdy załatwisz w urzędzie.")],
+			["Wręcz kopertę: %d zł" % c, func(): _stop_bribe(c, pm), cash >= c], ["Gaz do dechy", _stop_flee]]})
+	elif not pcar.own and rng.randf() < 0.32 + mod("search", 0.0):
+		dialog({"title": "0,00, ale…", "text": "„Trzeźwy. Za to auto figuruje jako zaginione od kwadransa. Zbieg okoliczności?”", "col": Color("#c8372d"), "opts": [
+			["To auto kolegi", func():
+				if rng.randf() < 0.4:
+					hud.message("„Kolega ma na imię Grażyna?” Kiwasz głową. Puścili cię, sami nie wiedzą czemu.")
+				else:
+					hud.message("„Kolega właśnie dzwoni na komendę.”")
+					set_heat_min(2)
+					roadlife._end_check()],
+			["Wręcz kopertę: %d zł" % c, func(): _stop_bribe(c, pm), cash >= c], ["Gaz do dechy", _stop_flee]]})
+	else:
+		sfx.play("beep")
+		hud.message(["0,00. „Szerokiej drogi i proszę nie wyprzedzać traktora na rondzie.”", "0,00. Aspirant wygląda na zawiedzionego.", "0,00. „Następny!”"][rng.randi() % 3])
+
+
+func _stop_bribe(c: int, pm: float) -> void:
+	cash -= c
+	if rng.randf() < clampf(0.78 - pm * 0.10 + mod("bribe_p", 0.0), 0.2, 0.96):
+		sfx.play("bribe")
+		hud.message("„Papiery w porządku.” Żadnych papierów nie było. Koperta: %d zł." % c)
+	else:
+		sfx.play("whistle")
+		hud.message("Trafiłeś na jedynego nieprzekupnego w powiecie. Koperta jest teraz dowodem.")
+		add_wstyd(1)
+		set_heat_min(2)
+		roadlife._end_check()
+
+
+func _stop_flee() -> void:
+	hud.message("Silnik ryczy, aspirant gwiżdże, alkomat zostaje w ręku.")
+	sfx.play("whistle")
+	set_heat_min(3)
+	roadlife._end_check()
+
+
+# ------------------------------------------------------------------ przychodnia
+func clinic_cost() -> int:
+	return int((220.0 + (hp_max() - player.hp) * 7.0) * mod("clinic", 1.0) / 10.0) * 10
+
+
+func _clinic() -> void:
+	if player.hp > hp_max() - 1.0:
+		hud.message("Rejestracja: „Pan jest zdrowy. Proszę przyjść, jak się pogorszy.”")
+		return
+	var c := clinic_cost()
+	dialog({"title": "Przychodnia", "text": "„Na fundusz pierwszy wolny termin jest w marcu. Którego roku, system nie podaje. Prywatnie za pięć minut.”", "col": Color("#3f9a9a"), "opts": [
+		["Leczenie prywatne: %d zł" % c, func():
+			cash -= c
+			player.hp = hp_max()
+			recover = 90.0
+			drunk = 0.0
+			crash = 0.0
+			boost = 0.0
+			fade = 1.0
+			clock += 0.03
+			_wrap_day()
+			sfx.play("heal")
+			hud.message("Zdrowy, ale na zwolnieniu: przez półtorej minuty chodzisz wolniej i bez sprintu."), cash >= c],
+		["Czekaj na fundusz do jutra", func():
+			player.hp = minf(hp_max(), player.hp + 45.0)
+			recover = 40.0
+			drunk = 0.0
+			fade = 1.0
+			day += 1
+			clock = 8.2 / 24.0
+			events.tick(0.0)
+			sfx.play("paper")
+			hud.message("Po nocy w poczekalni dostajesz receptę na cierpliwość. +45 zdrowia.")],
+		["Samo przejdzie", func(): pass]]})
 
 
 func heat_level() -> int:
@@ -777,6 +1148,8 @@ func _spawn_traffic(lo: float, hi: float) -> void:
 		var r: Dictionary = world.roads.nearest(p, 7.0)
 		if r.is_empty() or world.roads.kind(r["way"]) > 5 or (r["p"] as Vector2).distance_to(player_pos()) < lo:
 			continue
+		if world.roads.closed.has(world.roads.ekey(r["a"], r["b"])):
+			continue
 		var ok := true
 		for v in vehicles:
 			if v.pos.distance_to(r["p"]) < 3.0:
@@ -818,6 +1191,8 @@ func _spawn_parked(lo: float, hi: float) -> void:
 		for v in vehicles:
 			if v.pos.distance_to(q) < 2.0:
 				ok = false
+		if roadlife.in_works(q):
+			ok = false
 		if ok:
 			var body := _pick_body()
 			if body >= 7:
@@ -845,7 +1220,7 @@ func _law(dt: float) -> void:
 	else:
 		unseen += dt
 	if unseen > 6.0:
-		heat = maxf(0.0, heat - dt * (3.6 + maxf(0.0, unseen - 14.0) * 0.4))
+		heat = maxf(0.0, heat - mod("cool", 1.0) * dt * (3.6 + maxf(0.0, unseen - 14.0) * 0.4))
 	elif heat < HEAT_STEPS[0]:
 		heat = maxf(0.0, heat - dt * 0.5)
 	if lv == 0:
@@ -1026,11 +1401,14 @@ func _revive() -> void:
 	var fee := minf(cash, 120.0 if down_kind == "sor" else maxf(150.0, cash * 0.12))
 	cash -= fee
 	if down_kind == "dolek":
-		player.ammo = {"piesci": -1}
+		player.ammo = Weapons.START.duplicate()
 		player.weapon = "piesci"
 	player.pos = world.roadside(c, 0.8)
 	drunk = 0.0
-	player.hp = 100.0
+	player.hp = hp_max()
+	boost = 0.0
+	crash = 0.0
+	recover = 30.0 if down_kind == "sor" else 0.0
 	player.stun = 0.0
 	player.foam = 0.0
 	player._sync()
@@ -1074,6 +1452,8 @@ func load_region(id: String, at := Vector2.INF) -> void:
 	pickups.clear()
 	floats.clear()
 	events.reset()
+	heroes.clear()
+	roadlife.reset()
 	world.set_region(id)
 	_place_spots()
 	hud.region_changed()
@@ -1188,7 +1568,7 @@ func enter_vehicle(v) -> void:
 			else:
 				a.alarm(player.pos, 1.5)
 				a.speak(["Moje auto!", "Złodziej!", "Kredyt mam na to!"][rng.randi() % 3], 2.5)
-			crime(6.0, v.pos)
+			crime(6.0 * mod("steal", 1.0), v.pos)
 			stats["stolen"] += 1
 		"chase", "block":
 			if v.crew > 0 and was == "chase":
@@ -1198,8 +1578,8 @@ func enter_vehicle(v) -> void:
 		"flee":
 			return
 		"parked":
-			if not v.keep:
-				crime(2.5, v.pos)
+			if not v.keep and not v.own:
+				crime(2.5 * mod("steal", 1.0), v.pos)
 				stats["stolen"] += 1
 				if rng.randf() < 0.3:
 					sfx.at("horn", v.pos, 0.7)
@@ -1207,7 +1587,7 @@ func enter_vehicle(v) -> void:
 	v.siren = false
 	v.stall = 0.0
 	pcar = v
-	player.visible = false
+	player.visible = v.body >= 13
 	sfx.play("door")
 	sfx.engine(true)
 	hud.car_name(v.car_name)
@@ -1235,8 +1615,8 @@ func use() -> void:
 		return
 	if pcar != null:
 		var g := near_spot(1.6)
-		if not g.is_empty() and g["kind"] == "garage" and pcar.vel.length() < 2.5 and (heat > 0.0 or pcar.hp < pcar.hp_max * 0.95):
-			_garage()
+		if not g.is_empty() and g["kind"] == "garage" and pcar.vel.length() < 2.5 and (heat > 0.0 or pcar.hp < pcar.hp_max * 0.95 or mod("sell", 0.0) > 0.0):
+			_garage_menu()
 			return
 		if pcar.vel.length() > 6.0:
 			player.pos = pcar.pos
@@ -1264,11 +1644,30 @@ func near_spot(r: float) -> Dictionary:
 	return {}
 
 
+## Cena, jaka warsztat da za auto (tylko handlarz i jumkarz maja takie znajomosci).
+func sell_price() -> int:
+	var base: float = [260, 420, 560, 520, 760, 620, 600, 900, 1100, 700, 300, 260, 1500, 120, 130][pcar.body]
+	return int(base * (0.35 + 0.65 * pcar.hp / pcar.hp_max) * mod("sell", 0.0) * (1.0 if pcar.own else 0.6) / 10.0) * 10
+
+
+func _garage_menu() -> void:
+	var c := int(GARAGE_COST * mod("garage", 1.0))
+	var o := [["Naprawa i nowy lakier: %d zł" % c, _garage, cash >= c and pcar.body < 13]]
+	if mod("sell", 0.0) > 0.0 and not pcar.keep:
+		var p := sell_price()
+		o.append(["Sprzedaj od ręki: +%d zł" % p, func():
+			var v = pcar
+			_leave_car()
+			remove_vehicle(v)
+			earn(p, player.pos, "sprzedane")
+			sfx.play("cash")
+			hud.message(["„Stan kolekcjonerski”, mówisz. „Kolekcja rdzy”, mówi mechanik i płaci.", "Umowa na serwetce, serwetka w ogniu, pieniądze w kieszeni."][rng.randi() % 2])])
+	o.append(["Nic, tylko zaparkowałem", func(): pass])
+	dialog({"title": "Warsztat", "text": "„Co my tu mamy… %s. Panie, kto to panu spawał?”" % pcar.car_name, "col": Color("#3f7fd0"), "opts": o})
+
+
 func _garage() -> void:
-	if cash < GARAGE_COST:
-		hud.message("Warsztat: brakuje gotówki. Malowanie i blacharka kosztują %d zł." % GARAGE_COST)
-		return
-	cash -= GARAGE_COST
+	cash -= int(GARAGE_COST * mod("garage", 1.0))
 	pcar.hp = pcar.hp_max
 	pcar.burn = 0.0
 	pcar.foam = 0.0
@@ -1316,7 +1715,29 @@ func _interact(s: Dictionary) -> void:
 				debt = 0.0
 			save_game()
 		"shop":
+			shop_kind = "kram"
 			state = "shop"
+		"bron":
+			shop_kind = "bron"
+			state = "shop"
+			sfx.play("doorbell")
+		"clinic":
+			_clinic()
+		"disc":
+			var C: Array = Shops.CHAINS[s["fac"]]
+			if not Shops.is_open(s["fac"], clock * 24.0, day % 7):
+				hud.message("%s: zamknięte. %s" % [C[0], "Niedziela niehandlowa. Chleb trzeba było kupić wczoraj." if day % 7 == 6 else "Czynne %d:%02d do %d:%02d." % [int(C[4]), int(fposmod(C[4], 1.0) * 60), int(C[5]), int(fposmod(C[5], 1.0) * 60)]])
+				sfx.play("deny")
+				return
+			shop_kind = "disc:" + s["fac"]
+			state = "shop"
+			sfx.play("slide")
+		"urzad":
+			if missions.active():
+				hud.message("Masz już zlecenie: „%s”. Skończ je albo porzuć (klawisz K)." % missions.cur["title"])
+			else:
+				missions.start(missions.offer_office())
+				sfx.play("ticket")
 		"dworzec":
 			if heat_level() > 0:
 				hud.message("Kierowca PKS nie zabiera ludzi, za którymi jadą służby.")
@@ -1340,9 +1761,8 @@ func _interact(s: Dictionary) -> void:
 			if r < 0.08:
 				earn(120.0, player.pos, "główna wygrana")
 			elif r < 0.35:
-				var k: String = Weapons.ORDER[1 + rng.randi() % (Weapons.ORDER.size() - 1)]
-				give(k, 0.6)
-				hud.message("Fant: %s. Kto to dał na loterię?" % Weapons.LIST[k]["name"])
+				player.armor = maxf(player.armor, 60.0)
+				hud.message("Fant: kamizelka odblaskowa z podpisem sołtysa.")
 			else:
 				hud.message(["Fant: wazon. Tłucze się w kieszeni.", "Fant: kalendarz z zeszłego roku.", "Fant: uścisk dłoni organizatora.", "Pusty los, ale z życzeniami."][rng.randi() % 4])
 			sfx.play("coin")
@@ -1372,7 +1792,8 @@ func _buy_food(s: Dictionary) -> void:
 		sfx.play("deny")
 		return
 	cash -= cost
-	player.hp = minf(100.0, player.hp + 35.0)
+	player.hp = minf(hp_max(), player.hp + 35.0)
+	sfx.play("chew")
 	add_float("Smacznego! +35 zdrowia", player.pos, Color("#ff9a9a"))
 	sfx.play("pick")
 
@@ -1395,24 +1816,77 @@ func _allies() -> int:
 
 
 func buy(id: String) -> void:
+	if shop_kind.begins_with("disc:"):
+		_buy_good(id)
+		return
+	if id == "podprowadz":
+		return
 	var cost := 0
 	if id == "apteczka":
 		cost = 60
 	elif id == "kamizelka":
 		cost = 200
 	else:
-		cost = Weapons.LIST[id]["cost"]
+		cost = Weapons.price(id, player.ammo.has(id))
 	if cash < cost:
 		sfx.play("deny")
 		return
 	cash -= cost
 	sfx.play("cash")
 	if id == "apteczka":
-		player.hp = 100.0
+		player.hp = hp_max()
 	elif id == "kamizelka":
 		player.armor = 100.0
 	else:
+		var first: bool = not player.ammo.has(id)
 		give(id, 1.0)
+		if first:
+			player.weapon = id
+
+
+## Zakupy w dyskoncie. Jumkarz moze tez cos podprowadzic.
+func _buy_good(id: String) -> void:
+	var ch := shop_kind.substr(5)
+	if id == "podprowadz":
+		if rng.randf() < 0.68:
+			player.hp = minf(hp_max(), player.hp + 25.0)
+			earn(rng.randi_range(8, 30), player.pos, "z półki")
+			sfx.play("steal")
+			crime(0.8, player.pos)
+		else:
+			state = "play"
+			sfx.play("alert")
+			crime(14.0, player.pos)
+			add_wstyd(1)
+			hud.message("Bramka zapiszczała na cały dyskont. Ochroniarz odłożył krzyżówkę.")
+		return
+	for g in Shops.goods(ch, day):
+		if g[0] != id:
+			continue
+		if cash < g[2]:
+			sfx.play("deny")
+			return
+		cash -= g[2]
+		sfx.play("scan")
+		match id:
+			"piwo":
+				drink(18.0)
+			"malpka":
+				drink(32.0)
+			"wino":
+				drink(26.0)
+				player.stamina = 1.0
+			"energetyk":
+				hs["energy"] = 40.0
+				sfx.play("gulp")
+			"kawa":
+				drunk = maxf(0.0, drunk - 45.0)
+				sfx.play("gulp")
+			"kamizelka_r":
+				player.armor = maxf(player.armor, 30.0)
+			_:
+				player.hp = minf(hp_max(), player.hp + {"bulka": 15.0, "hotdog": 25.0, "kurczak": 60.0, "zupka": 10.0, "pierogi_m": 30.0, "plastry": 35.0}.get(id, 10.0))
+				sfx.play("chew")
 
 
 func give(id: String, k := 1.0) -> void:
@@ -1515,7 +1989,7 @@ func on_ko(a, by) -> void:
 	sfx.at("ko", a.pos, 0.7)
 	if a.loot > 0.0:
 		_drop(a.pos + Vector2(rng.randf_range(-0.2, 0.2), 0.15), "cash", a.loot)
-	if rng.randf() < 0.16 and a.weapon != "" and Weapons.ORDER.has(a.weapon) and a.weapon != "piesci":
+	if rng.randf() < 0.30 and player.ammo.get(a.weapon, -1) >= 0:
 		_drop(a.pos + Vector2(0.25, -0.1), a.weapon, 0.4)
 	if by != player:
 		return
@@ -1562,6 +2036,20 @@ func on_theft(a) -> void:
 func on_mission_won(m: Dictionary) -> void:
 	stats["missions"] += 1
 	cash += m["pay"]
+	if m.get("office", false):
+		var extra := ""
+		if m.get("clear", "") == "points":
+			points = 0
+			hs.erase("nolic")
+			extra = "  ·  prawo jazdy wraca"
+		elif m.get("clear", "") == "debt":
+			var cut := minf(debt, 300.0 + debt * 0.25)
+			debt -= cut
+			extra = "  ·  umorzono %s zł długu" % hud.fmt(cut)
+		hud.headline("Sprawa załatwiona", "„%s”%s%s" % [m["title"], "  ·  +%s zł" % hud.fmt(m["pay"]) if m["pay"] > 0 else "", extra])
+		sfx.play("win")
+		save_game()
+		return
 	if m.get("guest", false):
 		hud.headline("Występ zakończony", "„%s”  ·  +%s zł  ·  opinia: %s" % [m["title"], hud.fmt(m["pay"]), WSTYD[wstyd_level()]])
 		sfx.play("win")
@@ -1609,9 +2097,10 @@ func _update_pickups(dt: float) -> void:
 		if n < 5 and world.nearest_place(player_pos())[1] < 320.0:
 			var p := _ring(9.0, 34.0)
 			if p != Vector2.INF and world.under_at(p) != 4 and world.under_at(p) != 6:
-				var k: String = Weapons.ORDER[1 + rng.randi() % (Weapons.ORDER.size() - 1)]
-				if rng.randf() < 0.28:
-					k = "apteczka" if rng.randf() < 0.65 else "kamizelka"
+				var k := "apteczka" if rng.randf() < 0.6 else "kamizelka"
+				var own: Array = player.ammo.keys().filter(func(q): return player.ammo[q] >= 0)
+				if not own.is_empty() and rng.randf() < 0.5:       # amunicja, ale tylko do posiadanych broni
+					k = own[rng.randi() % own.size()]
 				_drop(p, k, 0.6, 9999.0)
 	var pp := player_pos()
 	var reach := 0.42 if pcar == null else 0.75
@@ -1630,7 +2119,7 @@ func _update_pickups(dt: float) -> void:
 					earn(int(q["n"]), p)
 					sfx.play("coin")
 				"apteczka":
-					player.hp = minf(100.0, player.hp + 60.0)
+					player.hp = minf(hp_max(), player.hp + 60.0)
 					add_float("Oscypek regeneracyjny", p, Color("#ff9a9a"))
 					sfx.play("pick")
 				"kamizelka":
@@ -1757,7 +2246,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventScreenTouch:
 		touch = true
 		if ev.pressed:
-			if state in ["menu", "pause", "map", "shop", "bus"]:
+			if state in ["menu", "pause", "map", "shop", "bus", "dialog"]:
 				hud.click(ev.position)
 			elif state == "play" and ev.position.x < get_viewport().get_visible_rect().size.x * 0.5:
 				joy_active = true
@@ -1775,7 +2264,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.device == InputEvent.DEVICE_ID_EMULATION:
 			return
 		if ev.button_index == MOUSE_BUTTON_LEFT:
-			if state in ["menu", "pause", "map", "shop", "bus"] and ev.pressed:
+			if state in ["menu", "pause", "map", "shop", "bus", "dialog"] and ev.pressed:
 				hud.click(ev.position)
 			else:
 				mouse_fire = ev.pressed and state == "play"
@@ -1787,7 +2276,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			next_weapon(1)
 		return
 	if ev is InputEventKey and ev.pressed and not ev.echo:
-		if (state == "menu" or state == "pause") and not ev.keycode in [KEY_ESCAPE, KEY_P, KEY_BACK]:
+		if (state == "menu" or state == "pause" or state == "dialog") and not ev.keycode in [KEY_ESCAPE, KEY_P, KEY_BACK]:
 			hud.key(ev.keycode)
 			return
 		match ev.keycode:
@@ -1821,6 +2310,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 				sfx.next_radio()
 			KEY_H:
 				horn()
+			KEY_G:
+				if state == "play":
+					opp_press()
+			KEY_B:
+				if state == "play":
+					try_bribe()
 			KEY_K:
 				if missions.active():
 					missions.fail("Porzucone")
@@ -1829,6 +2324,14 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_:
 				if state == "shop" and ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
 					hud.shop_key(ev.keycode - KEY_1)
+
+
+## Klawisz G: bombonierka w kolejce albo zdolnosc postaci.
+func opp_press() -> void:
+	if in_queue():
+		missions.gift()
+	else:
+		heroes.press()
 
 
 func horn() -> void:
@@ -1873,6 +2376,12 @@ func _joy() -> Vector2:
 
 
 func _drive(dt: float) -> void:
+	if pcar.body >= 13:                                       # jezdziec na hulajnodze albo rowerze
+		player.pos = pcar.pos
+		player.facing = pcar.dir
+		player.position = Vector3(pcar.pos.x, 0.03, pcar.pos.y)
+		player.ch.face(pcar.dir, dt, 30.0)
+		player.ch.animate(1.2 if pcar.body == 14 and absf(pcar.speed) > 0.4 else 0.0, dt)
 	var thr := 0.0
 	var steer := 0.0
 	var hand := Input.is_physical_key_pressed(KEY_SPACE)
@@ -1891,10 +2400,19 @@ func _drive(dt: float) -> void:
 		thr = -d.y
 		steer = d.x
 	if drunk > 0.0:
-		steer = clampf(steer + sin(time * 1.3) * 0.7 * minf(1.0, drunk / 15.0), -1.0, 1.0)
+		steer = clampf(steer + sin(time * 1.3) * 0.7 * _sway(), -1.0, 1.0)
 		if randf() < dt * 0.25:
 			crime(3.0, pcar.pos)
+	var sp0: float = absf(pcar.speed)
 	pcar.physics(dt, thr, steer, hand)
+	if pcar.body >= 13 and sp0 - absf(pcar.speed) > 2.4:      # lot przez kierownice
+		var v = pcar
+		_leave_car()
+		player.stun = 0.7
+		hurt_player(8.0 + sp0 * 3.0, player.pos + player.facing, null)
+		v.vel = Vector2.ZERO
+		sfx.play("thud")
+		return
 	sfx.engine_rpm(absf(pcar.speed) / float(pcar.SPEC[pcar.body][0]), absf(thr))
 	player.pos = pcar.pos
 
@@ -1918,7 +2436,7 @@ func _process(delta: float) -> void:
 			_autoplay_step(dt)
 		if state == "bus":
 			_bus_tick(dt)
-		elif state != "pause" and state != "map" and state != "shop":
+		elif state != "pause" and state != "map" and state != "shop" and state != "dialog":
 			_update(dt)
 	hud.size = get_viewport().get_visible_rect().size
 	hud.queue_redraw()
@@ -2036,7 +2554,7 @@ func _play(dt: float) -> void:
 		if d == Vector2.ZERO:
 			d = _read_dir()
 		if drunk > 0.0 and d != Vector2.ZERO:              # nogi maja wlasne zdanie
-			d = d.rotated(sin(time * 1.7) * 0.75 * minf(1.0, drunk / 15.0))
+			d = d.rotated(sin(time * 1.7) * 0.75 * _sway())
 		var v0: Vector2 = player.pos
 		player.tick(dt, d, Input.is_physical_key_pressed(KEY_SHIFT) or btn_sprint)
 		for v in vehicles:
@@ -2046,6 +2564,37 @@ func _play(dt: float) -> void:
 				break
 	if mouse_fire or btn_fire or (pcar == null and Input.is_physical_key_pressed(KEY_SPACE)) or Input.is_physical_key_pressed(KEY_X) or Input.is_physical_key_pressed(KEY_CTRL):
 		attack()
+	heroes.tick(dt)
+	roadlife.tick(dt)
+	_bribe_cd = maxf(0.0, _bribe_cd - dt)
+	for k in ["energy", "charge"]:
+		if hs.get(k, 0.0) > 0.0:
+			hs[k] = maxf(0.0, hs[k] - dt)
+	if _cd_day != day:                                        # nowy dzien: dostawa towaru
+		_cd_day = day
+		hs["stash"] = maxi(6, int(hs.get("stash", 0)))
+	_breath_t -= dt                                          # zadyszka, bicie serca, czkawka po trunku
+	if _breath_t <= 0.0:
+		_breath_t = 1.6
+		if player.hp < 25.0:
+			sfx.play("heart", 0.6)
+		elif pcar == null and player.stamina < 0.25:
+			sfx.play("pant", 0.45)
+		elif drunk > 8.0 and rng.randf() < 0.12:
+			sfx.play("burp", 0.5)
+	if boost > 0.0:
+		boost -= dt
+		if boost <= 0.0:
+			crash = 18.0
+			player.hp = maxf(10.0, player.hp - 10.0)
+			hud.message("Zjazd. Nogi z waty, w głowie szum, a zdrowia mniej.")
+			sfx.play("heart")
+	crash = maxf(0.0, crash - dt)
+	recover = maxf(0.0, recover - dt)
+	var k_all := (1.45 if boost > 0.0 else 1.0) * (0.65 if crash > 0.0 else 1.0) * (0.60 if recover > 0.0 else 1.0)
+	player.k_walk = mod("walk", 1.0) * k_all
+	player.k_run = (mod("run", 1.0) if recover <= 0.0 else 0.62) * k_all
+	player.k_stam = mod("stam", 1.0) * (6.0 if boost > 0.0 or hs.get("energy", 0.0) > 0.0 else 1.0)
 	missions.tick(dt)
 	_law(dt)
 	_update_pickups(dt)
@@ -2113,8 +2662,8 @@ func _update_camera(dt: float) -> void:
 	var off := Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * shake * 0.35
 	cam.position = Vector3(cam_pos.x + off.x, CAM_HEIGHT, cam_pos.y + off.y)
 	if drunk > 0.0:
-		cam.rotation_degrees = Vector3(-90, 0, sin(time * 0.9) * 9.0 * minf(1.0, drunk / 15.0))
-		cam.position.x += sin(time * 1.1) * 0.5 * minf(1.0, drunk / 15.0)
+		cam.rotation_degrees = Vector3(-90, 0, sin(time * 0.9) * 9.0 * _sway())
+		cam.position.x += sin(time * 1.1) * 0.5 * _sway()
 	elif cam.rotation_degrees.z != 0.0:
 		cam.rotation_degrees = Vector3(-90, 0, 0)
 	cam.fov = rad_to_deg(2.0 * atan(view_h * 0.5 / CAM_HEIGHT))
@@ -2137,6 +2686,7 @@ func _update_lights(dt: float) -> void:
 		_lamp_cache = world.nearest_lamps(cam_pos, 120)
 	lights.begin(cam_pos)
 	events.lights(lights)
+	roadlife.lights(lights)
 	for lp in _lamp_cache:
 		lights.point(lp, 6.6, world.lamp_color(lp), 0.86)
 	if pcar == null:
@@ -2185,7 +2735,7 @@ func _update_shadows() -> void:
 func _snapshot() -> Dictionary:
 	var p := player_pos()
 	return {"v": 3, "region": world.region, "day": day, "wstyd": wstyd, "cash": cash, "debt": debt, "rep": rep, "done": missions.done, "ammo": player.ammo, "weapon": player.weapon,
-		"hp": player.hp, "armor": player.armor, "clock": clock, "pos": [p.x, p.y], "stats": stats, "heat": heat, "played": played, "at": int(Time.get_unix_time_from_system())}
+		"hp": player.hp, "armor": player.armor, "clock": clock, "pos": [p.x, p.y], "stats": stats, "heat": heat, "played": played, "hero": hero, "hs": hs, "points": points, "at": int(Time.get_unix_time_from_system())}
 
 
 ## Autozapis wybranego konta.
@@ -2206,7 +2756,10 @@ func load_from(slot: String) -> bool:
 	var d: Dictionary = accounts.read(slot)
 	if d.is_empty():
 		return false
+	var h := hero
 	_restore(d)
+	if hero == "" and h != "":                                # zapis sprzed wyboru postaci
+		set_hero(h)
 	state = "play"
 	save_game()
 	hud.message("Wczytano: %s." % ("autozapis" if slot == "auto" else "miejsce " + slot))
@@ -2220,10 +2773,10 @@ func use_account(id: String) -> void:
 	state = "menu"
 
 
-func create_account(n: String) -> String:
+func create_account(n: String, h := "") -> String:
 	var e: String = accounts.create(n)
 	if e == "":
-		_restore({})
+		_restore({"hero": h})
 		save_game()
 		state = "menu"
 	return e
@@ -2241,6 +2794,14 @@ func to_menu() -> void:
 		save_game()
 	mouse_fire = false
 	state = "menu"
+
+
+## Wybor postaci na koncie sprzed tej funkcji.
+func set_hero(h: String) -> void:
+	hero = h
+	player.dress(h)
+	player.hp = minf(player.hp, hp_max())
+	save_game()
 
 
 ## Ustawia caly swiat wedlug zapisu; pusty zapis to nowa gra.
@@ -2269,6 +2830,12 @@ func _restore(d: Dictionary) -> void:
 	_act_say = []
 	_wind_t = 150.0
 	_save_t = 30.0
+	boost = 0.0
+	crash = 0.0
+	recover = 0.0
+	dlg = {}
+	heroes.clear()
+	roadlife.post.clear()
 	var p := _apply(d)
 	load_region(_region_of(d), p)
 	night_cur = _night_target()
@@ -2294,12 +2861,16 @@ func _apply(d: Dictionary) -> Vector2:
 	for k in stats:
 		stats[k] = int(d.get("stats", {}).get(k, 0))
 	missions.done = (d.get("done", {}) as Dictionary).duplicate()
-	player.ammo = {"piesci": -1}
+	hero = d.get("hero", "") if HeroesScript.LIST.has(d.get("hero", "")) else ""
+	hs = (d.get("hs", {}) as Dictionary).duplicate(true)
+	points = int(d.get("points", 0))
+	player.dress(hero)
+	player.ammo = Weapons.START.duplicate()
 	for k in d.get("ammo", {}):
-		if Weapons.LIST.has(k) and k != "piesci":
+		if Weapons.LIST.has(k) and not Weapons.START.has(k):
 			player.ammo[k] = int(d["ammo"][k])
 	player.weapon = d.get("weapon", "piesci") if player.ammo.has(d.get("weapon", "")) else "piesci"
-	player.hp = maxf(30.0, float(d.get("hp", 100.0)))
+	player.hp = clampf(float(d.get("hp", 100.0)), 30.0, hp_max())
 	player.armor = float(d.get("armor", 0.0))
 	if int(d.get("v", 3)) < 2:                              # zapis sprzed nowej mapy: mniejszy dlug i start na Rynku
 		debt = minf(debt, DEBT_START)
@@ -2309,7 +2880,7 @@ func _apply(d: Dictionary) -> Vector2:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
-		if accounts != null and accounts.current != "" and state in ["play", "pause", "map", "shop"]:
+		if accounts != null and accounts.current != "" and state in ["play", "pause", "map", "shop", "dialog"]:
 			save_game()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and hud != null:      # przycisk Wstecz na Androidzie
 		if state == "menu" and hud.screen == "":
@@ -2325,6 +2896,9 @@ func _back() -> void:
 			state = "play"
 	elif state == "map" or state == "shop":
 		state = "play"
+	elif state == "dialog":                                   # Esc: ostatnia opcja, o ile nie jest ucieczka przed policja
+		if (dlg["opts"] as Array).back()[1] != _stop_flee:
+			dialog_pick((dlg["opts"] as Array).size() - 1)
 	elif state == "play":
 		mouse_fire = false
 		hud.open_screen("")

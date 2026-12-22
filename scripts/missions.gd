@@ -6,7 +6,9 @@ extends RefCounted
 ##   smash  rozwal n obiektow          lose   zgub sluzby (heat = minimalny dym)  survive  wytrzymaj time sekund z falami fac
 ##   race   przejedz punkty pts w czasie time
 ##   bus    pojedz autobusem do miasta to     act    stoj w miejscu przez hold s (say = dymki, wstyd, heat, drunk, cash, fx)
-## Miejsce "poi:rodzaj" to najblizszy srodka miasta punkt z mapy (drogeria, bar, park...), "dworzec" to dworzec autobusowy.
+##   queue  kolejka w urzedzie: num osob przed graczem, say = co slychac w poczekalni; zawsze da sie doczekac
+## Miejsce "poi:rodzaj" to najblizszy srodka miasta punkt z mapy (drogeria, bar, park...), "dworzec" to dworzec autobusowy,
+## "office:N" to N-ty urzad od srodka miasta.
 
 ## Na goscinnych wystepach: wyjazdy autobusem do sasiednich miast. Zart jest zawsze z naszego bohatera, nie z gospodarzy.
 const GUEST := [
@@ -52,6 +54,39 @@ const GUEST := [
 			{"t": "bus", "to": "pultusk", "txt": "Pułtusk: oddaj za rower"}, {"t": "act", "at": "Centrum", "hold": 4.0, "say": ["Oddaję dwanaście złotych.", "Rower też pan zabierze.", "Tego się bałem."], "wstyd": -3, "txt": "Rozlicz się na rynku"},
 			{"t": "bus", "to": "ostroleka", "txt": "Ostrołęka: wróć pod urząd, na trzeźwo"}, {"t": "act", "at": "poi:office", "hold": 5.0, "say": ["Przyszedłem przeprosić.", "Tylko niech pan nie śpiewa.", "…LAAA!"], "wstyd": -2, "txt": "Przeproś pod urzędem"},
 			{"t": "bus", "to": "makow", "txt": "Wróć do domu z czystym sumieniem"}]},
+]
+
+## Sprawy urzedowe: dlugo, z problemami i z powrotem do okienka nr 1, ale kazda da sie zalatwic.
+const OFFICE := [
+	{"id": "urz1", "fac": "", "office": true, "tier": 1, "title": "Meldunek tymczasowy, czyli na zawsze", "pay": 420, "intro": "Żeby odebrać paczkę, musisz mieć adres. Żeby mieć adres, musisz mieć zameldowanie. Żeby mieć zameldowanie, musisz odebrać paczkę.",
+		"steps": [{"t": "queue", "at": "office:0", "num": 7, "say": ["Pani tylko zapytać.", "System wstaje.", "Numerki się skończyły, piszemy na ręce."], "end": "Brakuje druku ZM-4. Dostanie pan go w innym urzędzie.", "txt": "Weź numerek i czekaj do okienka"},
+			{"t": "queue", "at": "office:1", "num": 5, "say": ["Druk ZM-4? A nie ZM-4b?", "Drukarka je śniadanie."], "end": "Jest druk. Teraz pieczątka z poczty albo kserokopia pieczątki.", "txt": "Zdobądź druk ZM-4 w drugim urzędzie"},
+			{"t": "act", "at": "poi:shop", "hold": 4.0, "say": ["Ksero jedna strona, proszę.", "Kolorowe czy smutne?", "Smutne."], "cash": -2, "snd": "printer", "txt": "Zrób ksero dokumentu"},
+			{"t": "queue", "at": "office:0", "num": 6, "say": ["Pan tu nie stał.", "Ja byłam za tym panem w swetrze."], "end": "Proszę bardzo. Meldunek na trzy miesiące, wydajemy w cztery.", "txt": "Wróć z kompletem do okienka"}]},
+	{"id": "urz2", "fac": "", "office": true, "tier": 1, "title": "Przerejestrowanie Mikrusa", "pay": 560, "intro": "Mikrus stoi na babcię, babcia stoi w kolejce, kolejka stoi w miejscu. Trzeba go przepisać.",
+		"steps": [{"t": "queue", "at": "office:0", "num": 6, "say": ["Najpierw przegląd.", "Przegląd bez rejestracji nieważny."], "end": "Bez przeglądu nie ma rejestracji. Bez rejestracji nie ma przeglądu. Powodzenia.", "txt": "Zapytaj w wydziale komunikacji"},
+			{"t": "steal", "at": "poi:church", "body": 0, "txt": "Znajdź Mikrusa babci pod kościołem"}, {"t": "bring", "at": "poi:garage", "txt": "Pojedź na przegląd do warsztatu"},
+			{"t": "act", "at": "poi:garage", "hold": 4.0, "say": ["Hamulce są?", "Były.", "Przechodzi!"], "cash": -30, "snd": "stamp", "txt": "Odbierz pieczątkę diagnosty"},
+			{"t": "queue", "at": "office:0", "num": 8, "say": ["Przerwa śniadaniowa.", "Tablice są, śrubek nie ma.", "Kto ostatni? Ja też."], "end": "Tablice wydane. Śrubki dosyłamy pocztą.", "txt": "Złóż papiery Mikrusa"}]},
+	{"id": "urz3", "fac": "", "office": true, "tier": 2, "title": "Zaświadczenie o braku zaświadczeń", "pay": 640, "intro": "Potrzebne jest zaświadczenie, że nie potrzebujesz zaświadczenia. Wydaje je każdy urząd oprócz tego, w którym stoisz.",
+		"steps": [{"t": "queue", "at": "office:0", "num": 5, "say": ["To nie u nas.", "Proszę spróbować obok."], "end": "To nie u nas.", "txt": "Okienko pierwsze"}, {"t": "queue", "at": "office:2", "num": 5, "say": ["Kto pana tu przysłał?", "A, oni zawsze tak."], "end": "To nie u nas, ale damy panu numer do nas.", "txt": "Okienko drugie"},
+			{"t": "collect", "at": "office:1", "rad": 26, "n": 5, "item": "podpis świadka", "time": 260, "txt": "Zbierz pięć podpisów, że cię nie znają"},
+			{"t": "queue", "at": "office:1", "num": 7, "say": ["Podpisy muszą być niebieskie.", "Te są niebieskie? To czarne."], "end": "Zaświadczenie gotowe. Zaświadcza, że go pan nie ma.", "txt": "Okienko trzecie i oby ostatnie"}]},
+	{"id": "urz4", "fac": "", "office": true, "tier": 2, "title": "Dwadzieścia cztery punkty", "pay": 380, "clear": "points", "intro": "Za punkty karne należy się kurs reedukacyjny. Kurs prowadzi człowiek, który przyjechał na niego hulajnogą.",
+		"steps": [{"t": "queue", "at": "office:0", "num": 6, "say": ["Pan z punktami? To cała poczekalnia.", "Rekordzista ma sześćdziesiąt."], "end": "Kurs trwa sześć godzin albo sto złotych. Żartuję. Trwa.", "txt": "Zapisz się na kurs"},
+			{"t": "act", "at": "poi:school", "hold": 9.0, "say": ["Proszę państwa, to jest znak STOP.", "A co oznacza?", "Cisza na sali.", "Kto spał, zostaje na drugą turę."], "snd": "schoolbell", "txt": "Wysiedź kurs w szkole"},
+			{"t": "queue", "at": "office:0", "num": 5, "say": ["Prawo jazdy jest w szafie.", "Kluczyk do szafy jest w szafie."], "end": "Proszę. Czysta karta. Do jutra.", "txt": "Odbierz prawo jazdy"}]},
+	{"id": "urz5", "fac": "", "office": true, "tier": 2, "title": "Pozwolenie na gołębnik", "pay": 900, "intro": "Gołębnik ma dwa metry. Projekt gołębnika ma sto czterdzieści stron, w tym opinię gołębi.",
+		"steps": [{"t": "queue", "at": "office:1", "num": 6, "say": ["Potrzebny operat.", "I mapka. I druga mapka do mapki."], "end": "Zgoda sąsiadów w trzech egzemplarzach.", "txt": "Złóż wniosek o gołębnik"},
+			{"t": "collect", "at": "Osiedle Polna", "rad": 30, "n": 6, "item": "zgoda sąsiada", "time": 300, "txt": "Zbierz zgody sąsiadów na Polnej"},
+			{"t": "queue", "at": "office:2", "num": 6, "say": ["Sanepid pyta, czy gołębie myją skrzydła.", "Geodeta jest w terenie. Od marca."], "end": "Pieczątka jest okrągła, a powinna być podłużna.", "txt": "Uzyskaj opinię sanitarną"},
+			{"t": "queue", "at": "office:1", "num": 9, "say": ["Zmieniły się przepisy.", "Od kiedy?", "Od pana poprzedniego numerka."], "end": "Pozwolenie wydane. Gołębie mogą się odwołać w czternaście dni.", "txt": "Przybij podłużną pieczątkę"}]},
+	{"id": "urz6", "fac": "", "office": true, "tier": 3, "title": "Wniosek o umorzenie", "pay": 0, "clear": "debt", "intro": "Dług można umorzyć. Procedura jest prosta i nikt jej jeszcze nie przeżył do końca. Zabierz kanapki.",
+		"steps": [{"t": "queue", "at": "office:0", "num": 8, "say": ["Umorzenie? Odważnie.", "Wniosek składa się we wniosku."], "end": "Trzeba udowodnić brak majątku. Zdjęciem.", "txt": "Pobierz wniosek o umorzenie"},
+			{"t": "act", "at": "Rynek", "hold": 4.0, "say": ["Proszę się nie uśmiechać.", "Nie mam z czego.", "Idealnie!"], "cash": -25, "snd": "camera", "txt": "Zrób zdjęcie do wniosku na Rynku"},
+			{"t": "queue", "at": "office:3", "num": 7, "say": ["Komputer pyta o imię komputera.", "Pani od umorzeń umorzyła etat."], "end": "Brakuje załącznika nr 9. Załączników jest osiem.", "txt": "Złóż wniosek"},
+			{"t": "survive", "fac": "windyk", "time": 45, "txt": "Windykacja dowiedziała się o wniosku. Wytrzymaj"},
+			{"t": "queue", "at": "office:0", "num": 10, "say": ["Załącznik dziewiąty przyszedł sam.", "Naczelnik podpisuje tylko w pełnię.", "Dziś pełnia? A, to jarzeniówka."], "end": "Decyzja pozytywna. Proszę usiąść, bo pobladł pan.", "txt": "Odbierz decyzję"}]},
 ]
 
 const LIST := [
@@ -159,6 +194,21 @@ func offer_guest() -> Dictionary:
 	return r
 
 
+## Kolejna sprawa urzedowa: najpierw nowe, potem ta z punktami, gdy jest potrzebna, albo powtorka.
+func offer_office() -> Dictionary:
+	if game.hs.get("nolic", false):
+		var p: Dictionary = OFFICE[3].duplicate(true)
+		p["again"] = done.has(p["id"])
+		return p
+	for m in OFFICE:
+		if not done.has(m["id"]) and m["id"] != "urz4":
+			return m
+	var r: Dictionary = OFFICE[game.rng.randi() % OFFICE.size()].duplicate(true)
+	r["pay"] = int(r["pay"] * 0.6)
+	r["again"] = true
+	return r
+
+
 func start(m: Dictionary) -> void:
 	cur = m.duplicate(true)
 	step = -1
@@ -188,6 +238,14 @@ func _next() -> void:
 			target = game.act_place(s["at"])
 			st["hold"] = 0.0
 			st["say"] = 0
+		"queue":
+			target = game.act_place(s["at"])
+			st["num"] = int(s["num"])
+			st["my"] = game.rng.randi_range(41, 188) + int(s["num"])
+			st["wait"] = 0.0
+			st["in"] = false
+			st["say"] = 0
+			st["hitch"] = 0
 		"steal":
 			var p: Vector2 = game.world.roadside(target, 0.5)
 			var r: Dictionary = game.world.roads.nearest(p, 60.0)
@@ -240,6 +298,8 @@ func tick(dt: float) -> void:
 				fail("Czas minął")
 			return
 	match s["t"]:
+		"queue":
+			_queue_tick(dt, s, p)
 		"bus":
 			if game.world.region == s["to"]:
 				_next()
@@ -339,6 +399,66 @@ func tick(dt: float) -> void:
 					target = game.resolve(s["pts"][st["i"]])
 
 
+const HITCH := ["System się zawiesił. Dwie osoby wracają do kolejki.", "Przerwa śniadaniowa. Okienko udaje, że go nie ma.", "Pani przed tobą „tylko na chwilkę”.", "Zmiana okienka: z trzeciego na trzecie.", "Drukarka domaga się tonera i szacunku."]
+
+
+## Kolejka idzie co kilka sekund, dopoki gracz stoi w poczekalni i urzad jest czynny. Problemy ja cofaja, ale najwyzej trzy razy.
+func _queue_tick(dt: float, s: Dictionary, p: Vector2) -> void:
+	var here: bool = game.pcar == null and p.distance_to(target) < 2.4
+	if not here:
+		st["in"] = false
+		return
+	if not game.office_open():
+		if not st["in"]:
+			st["in"] = true
+			game.office_closed()
+		return
+	if not st["in"]:
+		st["in"] = true
+		if st["wait"] == 0.0:
+			game.sfx.play("ticket")
+			game.hud.message("Twój numerek: %d. Teraz obsługiwany: %d. G: wręcz bombonierkę (40 zł)." % [st["my"], st["my"] - st["num"]])
+	st["wait"] += dt * (1.0 / game.mod("queue", 1.0))
+	if st["wait"] >= 4.2:
+		st["wait"] = 0.01
+		var r: float = game.rng.randf()
+		if st["hitch"] < 3 and st["num"] > 1 and r < 0.24:
+			st["hitch"] += 1
+			st["num"] += game.rng.randi_range(0, 2)
+			game.hud.message(HITCH[game.rng.randi() % HITCH.size()])
+			game.sfx.play(["printer", "chew", "paper"][game.rng.randi() % 3])
+		else:
+			st["num"] -= 1
+			game.sfx.play("queue")
+			var n: int = (s["say"] as Array).size()
+			if st["say"] < n and game.rng.randf() < 0.7:
+				game.act_say(s["say"][st["say"]], 1, target)
+				st["say"] += 1
+		if st["num"] <= 0:
+			game.sfx.play("stamp")
+			game.act_say(s["end"], 1, target)
+			game.hud.message("Okienko: „%s”" % s["end"])
+			_next()
+
+
+## Bombonierka przesuwa o trzy miejsca. Raz dziala, raz jest z rodzynkami.
+func gift() -> void:
+	if not active() or step_data()["t"] != "queue" or not st.get("in", false) or not game.office_open():
+		return
+	if game.cash < 40.0:
+		game.hud.message("Bombonierka kosztuje 40 zł. Wstążka gratis, ale po bombonierce.")
+		game.sfx.play("deny")
+		return
+	game.cash -= 40.0
+	game.sfx.play("bribe")
+	if game.rng.randf() < 0.75:
+		st["num"] = maxi(1, st["num"] - 3)
+		game.hud.message("„Ojej, z orzechami!” Kolejka nagle krótsza o trzy osoby.")
+	else:
+		st["num"] = maxi(1, st["num"] - 1)
+		game.hud.message("Z rodzynkami. Pani jest rozczarowana, ale docenia gest.")
+
+
 func on_ko(a) -> void:
 	if active() and a.mission and step_data()["t"] == "ko" and st.get("spawned", false):
 		st["left"] -= 1
@@ -363,6 +483,8 @@ func objective() -> String:
 			t += "  ·  %d/%d" % [int(s["n"]) - st["props"].size(), int(s["n"])]
 		"race":
 			t += "  ·  %d/%d" % [st["i"], (s["pts"] as Array).size()]
+		"queue":
+			t += "  ·  przed tobą: %d" % st["num"]
 		"act":
 			if st["hold"] > 0.0:
 				t += "  ·  %d%%" % int(100.0 * st["hold"] / float(s["hold"]))

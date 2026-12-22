@@ -1,8 +1,9 @@
 extends RefCounted
-## Arsenal. kind = sposob dzialania (scripts/combat.gd), cd = s miedzy uzyciami, box = amunicja ze skrzynki, cost = cena na Jarmarku.
+## Arsenal. kind = sposob dzialania (scripts/combat.gd), cd = s miedzy uzyciami, box = amunicja ze skrzynki, cost = cena w sklepie z bronia (pierwszy zakup drozszy, amunicja tansza).
 
 const LIST := {
 	"piesci": {"name": "Pięści", "kind": "melee", "cd": 0.38, "range": 0.62, "dmg": 16.0, "box": 0, "cost": 0, "info": "Klasyka. Zawsze pod ręką."},
+	"kamien": {"name": "Kamienie", "kind": "throw", "cd": 0.62, "range": 6.0, "dmg": 11.0, "box": 0, "cost": 0, "info": "Leżą wszędzie. Nikt ich nie liczy."},
 	"rzut": {"name": "Rzut czym popadnie", "kind": "throw", "cd": 0.42, "range": 6.0, "dmg": 14.0, "box": 8, "cost": 80, "info": "Kapeć, bułka, pilot. Petarda robi bum."},
 	"pistolet": {"name": "Pistolet", "kind": "hitscan", "cd": 0.26, "range": 7.5, "dmg": 20.0, "box": 24, "cost": 250, "info": "Nudny, ale skuteczny."},
 	"pierogi": {"name": "Pierogomiot", "kind": "sticky", "cd": 0.42, "range": 6.0, "dmg": 9.0, "box": 24, "cost": 350, "info": "Seria gorących ruskich. Oblepieni ledwo idą."},
@@ -22,5 +23,11 @@ const LIST := {
 	"widly": {"name": "Widły", "kind": "melee", "cd": 0.8, "range": 0.85, "dmg": 13.0, "box": 0, "cost": 0, "info": ""},
 	"gwizdek": {"name": "Gwizdek", "kind": "melee", "cd": 1.0, "range": 0.6, "dmg": 5.0, "box": 0, "cost": 0, "info": ""},
 }
-const ORDER := ["piesci", "rzut", "pistolet", "pierogi", "kiszonka", "bimbromiot", "dmuchawa", "trafo", "magnes", "golebie", "megafon", "pacholek", "rakieta", "kosiarka", "fotoradar", "beton"]
+const START := {"piesci": -1, "kamien": -1}
+const ORDER := ["piesci", "kamien", "rzut", "pistolet", "pierogi", "kiszonka", "bimbromiot", "dmuchawa", "trafo", "magnes", "golebie", "megafon", "pacholek", "rakieta", "kosiarka", "fotoradar", "beton"]
 const LOUD := ["pistolet", "kiszonka", "rakieta", "megafon", "bimbromiot"]
+
+
+## Cena w sklepie: nowa bron z papierami albo sama amunicja.
+static func price(id: String, owned: bool) -> int:
+	return int(round(LIST[id]["cost"] * (0.35 if owned else 1.6) / 10.0)) * 10

@@ -195,8 +195,9 @@ func fire(by, wid: String, from: Vector2, dir: Vector2, aim := Vector2.INF) -> b
 			return true
 		"throw":
 			var items: Array = game.items
-			var it: Dictionary = items[_next_item]
-			_next_item = game.rng.randi() % items.size()
+			var it: Dictionary = items[_next_item if wid != "kamien" else 0]
+			if wid != "kamien":
+				_next_item = game.rng.randi() % items.size()
 			_lob(by, wid, it["mesh"], from, aim if not _by_player(by) else from + dir * _reach(from, dir, rg), dmg, 1.6 * ScaleCfg.PEOPLE)
 			shots.back()["boom"] = it.get("boom", false)
 			game.sfx.at("swing", from, 0.6)

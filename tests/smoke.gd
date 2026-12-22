@@ -7,6 +7,8 @@ const FlowScript := preload("res://scripts/flow.gd")
 const Factions := preload("res://scripts/factions.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Missions := preload("res://scripts/missions.gd")
+const Heroes := preload("res://scripts/heroes.gd")
+const Shops := preload("res://scripts/shops.gd")
 const Cfg := preload("res://scripts/scale_cfg.gd")
 
 var ok := true
@@ -94,17 +96,28 @@ func _initialize() -> void:
 			_check(Weapons.LIST.has(g), "  bron " + g)
 	_check(Weapons.ORDER.size() >= 15, "bronie gracza (%d)" % Weapons.ORDER.size())
 	var ids := {}
-	var kinds := ["goto", "steal", "bring", "ko", "chase", "collect", "smash", "lose", "survive", "race", "bus", "act"]
-	for m in Missions.LIST + Missions.GUEST:
+	var kinds := ["goto", "steal", "bring", "ko", "chase", "collect", "smash", "lose", "survive", "race", "bus", "act", "queue"]
+	for m in Missions.LIST + Missions.GUEST + Missions.OFFICE:
 		ids[m["id"]] = true
 		var good := true
 		for q in m["steps"]:
 			good = good and kinds.has(q["t"])
 			for k in ([q["at"]] if q.has("at") and not m.has("guest") else []) + (q["pts"] if q.has("pts") else []):
-				if not (k as String).begins_with("hq:"):
+				if not (k as String).begins_with("hq:") and not (k as String).begins_with("office:"):
 					good = good and _known(world, k)
 		_check(good, "zlecenie „%s”" % m["title"])
-	_check(ids.size() == Missions.LIST.size() + Missions.GUEST.size() and ids.size() >= 33, "zlecenia (%d)" % ids.size())
+	_check(ids.size() == Missions.LIST.size() + Missions.GUEST.size() + Missions.OFFICE.size() and ids.size() >= 39, "zlecenia (%d)" % ids.size())
+	_check(world.poi.get("office", []).size() >= 3, "urzedy na mapie (%d)" % world.poi.get("office", []).size())
+	_check(Weapons.START.size() == 2 and Weapons.START.has("piesci") and Weapons.START.has("kamien"), "na start piesci i kamienie")
+	_check(Heroes.ORDER.size() == 10, "dziesiec postaci")
+	for h in Heroes.ORDER:
+		var L: Dictionary = Heroes.LIST[h]
+		var good: bool = Models.HEROES.has(h) and Models.person(h, rng)["mesh"].get_surface_count() == 1
+		for o in L["op"]:
+			good = good and Heroes.OPS.has(o)
+		_check(good, "postac " + L["name"])
+	for ch in Shops.CHAINS:
+		_check(Shops.goods(ch, 3).size() >= 9 and Shops.goods(ch, 3).filter(func(q): return q[4]).size() == 1, "sklep " + Shops.CHAINS[ch][0])
 	_regions(world)
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
@@ -143,6 +156,8 @@ func _regions(world) -> void:
 
 
 func _known(world, k: String) -> bool:
+	if k.begins_with("poi:"):                                # miejsca z mapy; warsztat to punkt gry
+		return k == "poi:garage" or not world.poi.get(k.substr(4), []).is_empty()
 	for p in world.places + world.labels:
 		if p[0] == k:
 			return true

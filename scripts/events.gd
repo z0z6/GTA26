@@ -173,6 +173,8 @@ func _chatter(e: Dictionary) -> void:
 	var own: String = "ev:" + String(e["kind"])
 	if e["kind"] == "wiec" and game.rng.randf() < 0.6:
 		_say(e["pos"] + Vector2(0, -3.6), SPEECH[e["fac"]].pick_random(), game.Factions.color(e["fac"]))
+		if game.rng.randf() < 0.45:
+			game.sfx.at("clap", e["pos"], 0.7)
 		return
 	var c := []
 	for w in game.crowd.people:
@@ -185,6 +187,7 @@ func _chatter(e: Dictionary) -> void:
 
 func _say(p: Vector2, t: String, col: Color) -> void:
 	says.append({"pos": p, "text": t, "t": 2.6, "col": col})
+	game.sfx.voice(hash(t), p, t.length() > 24)
 
 
 func _music(d: float) -> void:
@@ -192,7 +195,7 @@ func _music(d: float) -> void:
 		return
 	if d < 45.0:
 		if not _mus.playing:
-			var s: AudioStreamOggVorbis = load("res://audio/radio2.ogg")
+			var s: AudioStreamOggVorbis = load("res://audio/m_brass.ogg")
 			s.loop = true
 			_mus.stream = s
 			_mus.play()
@@ -211,11 +214,17 @@ func _stop(e: Dictionary) -> void:
 	for s in e.get("spots", []):
 		game.spots.erase(s)
 	e["spots"] = []
+	rebuild_blocks()
+
+
+## Odtwarza przeszkody wydarzen i robot drogowych.
+func rebuild_blocks() -> void:
 	world.clear_blocks()
 	for o in today:
 		if o["on"]:
 			for b in o["blocks"]:
 				world.add_block(b[0], b[1], b[2])
+	game.roadlife.add_blocks()
 
 
 # ------------------------------------------------------------------ budowa
@@ -450,7 +459,8 @@ func rival(day: int) -> String:
 func _goal(e: Dictionary, team: int) -> void:
 	e["score"][team] += 1
 	e["wait"] = 3.5
-	game.sfx.at("shout", e["pos"], 0.9)
+	game.sfx.at("cheer", e["pos"], 1.0)
+	game.sfx.at("whistle", e["pos"], 0.5)
 	for w in game.crowd.people:
 		if w.own == "ev:mecz" and w.mode == "stand" and (w.v == 13 + team or w.v < 13):
 			w.cheer = 1.0

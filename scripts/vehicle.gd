@@ -10,6 +10,7 @@ const SPEC := [
 	[10.5, 5.2, 6.2, 2.6, 120, 1.4, 0.5], [8.0, 3.0, 5.5, 1.9, 230, 3.4, 0.0], [7.8, 2.7, 5.5, 1.6, 260, 4.0, 0.0],
 	[5.8, 4.2, 8.0, 2.8, 220, 2.4, 1.0], [13.0, 7.2, 8.0, 3.1, 130, 1.1, 0.1], [10.5, 5.8, 7.0, 3.1, 90, 0.8, 0.0],
 	[10.0, 5.0, 7.0, 2.2, 300, 3.0, 0.7],
+	[6.4, 5.6, 9.0, 4.0, 34, 0.25, 0.1], [4.6, 3.0, 9.0, 4.0, 30, 0.2, 0.55],
 ]
 const ROLL := [1.0, 0.95, 0.9, 0.95, 0.62, 0.72, 0.42, 1.0, 1.0, 1.0, 1.0, 0.7, 1.0, 1.0, 1.0, 1.0]
 
@@ -28,6 +29,8 @@ var mode := "parked"
 var fac := ""
 var hp := 80.0
 var hp_max := 80.0
+var own := false                    # auto gracza: kupione albo oddane, nie kradzione
+var jam := false                    # stoi w korku
 var keep := false                   # auto ze zlecenia: nie znika
 var stall := 0.0                    # zgaszony silnik (prad, fotoradar)
 var burn := 0.0
@@ -125,6 +128,8 @@ func physics(dt: float, thr: float, steer: float, hand: bool) -> void:
 	if c == 7:
 		roll = 1.0
 	var top: float = sp[0] * roll
+	if body == 13 and mode == "player" and game.hs.get("charge", 0.0) > 0.0:
+		top *= 1.45
 	var vf := vel.dot(dir)
 	var vr := vel.dot(perp())
 	if thr > 0.0:
@@ -280,7 +285,7 @@ func _lane_target(look: float) -> Vector2:
 		return _lane_target(look)
 	s += look
 	if s <= l or pn.is_empty():
-		return A + d * minf(s, l) + Vector2(-d.y, d.x) * _lane(pway)
+		return game.roadlife.shift(self, A + d * minf(s, l) + Vector2(-d.y, d.x) * _lane(pway))
 	var C: Vector2 = world.roads.nodes[pn[0]]
 	var e := (C - B)
 	var el := e.length()
@@ -354,8 +359,8 @@ func tick(dt: float) -> void:
 		"player":
 			pass
 		"traffic":
-			var gap := _gap()
-			var want := cruise
+			var gap := minf(_gap(), game.roadlife.gate(self))
+			var want := minf(cruise, game.roadlife.pace(self))
 			if game.rain > 0.3:
 				want *= 0.85
 			if gap < 2.6:
@@ -368,7 +373,7 @@ func tick(dt: float) -> void:
 			if gap < 1.2:
 				idle_t += dt
 				_stuck = 0.0
-				if idle_t > 9.0 and not _near_cam():
+				if idle_t > (9.0 if not jam else 90.0) and not _near_cam():
 					game.remove_vehicle(self)
 					return
 			else:

@@ -187,6 +187,35 @@ func set_region(id: String) -> void:
 	roads.load_data(self)
 
 
+var _op_mesh := {}
+
+
+func op_mesh(k: String) -> ArrayMesh:
+	if not _op_mesh.has(k):
+		_op_mesh[k] = Models.op(k)
+	return _op_mesh[k]
+
+
+## Teren zabudowany: osiedle pod jezdnia albo srodek wsi.
+func built_up(p: Vector2) -> bool:
+	return under_at(p) <= 3 or nearest_place(p)[1] < 45.0
+
+
+## Ograniczenie predkosci w km/h: z mapy, a gdy jej brak, wedlug zasad ogolnych.
+func limit_at(p: Vector2, way := -1) -> int:
+	if way < 0:
+		var r: Dictionary = roads.nearest(p, 3.0)
+		if r.is_empty():
+			return 50
+		way = r["way"]
+	var v: int = roads.maxspeed(way)
+	if v > 0:
+		return v
+	if roads.kind(way) == 5:
+		return 20
+	return 50 if built_up(p) else 90
+
+
 ## Najblizszy srodka punkt danego rodzaju albo Vector2.INF.
 func poi_pos(kind: String) -> Vector2:
 	return poi[kind][0][0] if poi.has(kind) else Vector2.INF

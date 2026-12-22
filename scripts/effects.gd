@@ -434,6 +434,11 @@ func fireworks(p: Vector2) -> void:
 		_glow_p(Vector3(p.x, 0.5, p.y), Vector3(d.x * sp, _rng.randf_range(1.0, 5.0), d.y * sp), _rng.randf_range(0.6, 1.2), 0.17, 0.04, c, Color(c.r, c.g, c.b, 0.0), 1.2, 6.0, SHAPE_SPARK, 0.06)
 
 
+## Blysk fotoradaru.
+func flash_at(p: Vector2) -> void:
+	_glow_p(Vector3(p.x, 0.9, p.y), Vector3.ZERO, 0.28, 3.4, 1.2, Color(1.0, 1.0, 0.95, 1.0), Color(1.0, 0.95, 0.8, 0.0))
+
+
 ## Odblask koguta na dachu radiowozu.
 func siren_flash(p: Vector2, col: Color) -> void:
 	_glow_p(Vector3(p.x, 0.75, p.y), Vector3.ZERO, 0.12, 0.7, 0.4, col, Color(col.r, col.g, col.b, 0.0))

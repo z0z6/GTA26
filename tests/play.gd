@@ -14,6 +14,8 @@ func _initialize() -> void:
 	g.set_process(false)
 	g.rng.seed = 11
 	g.start_game()
+	g.roadlife._t = 1e9                                      # roboty i kontrole maja wlasny test
+	g.roadlife._check_t = 1e9
 	_accounts()
 	_weapons()
 	_traffic()
@@ -24,6 +26,10 @@ func _initialize() -> void:
 	_events()
 	_missions()
 	_guest()
+	_roadlife()
+	_town()
+	_heroes()
+	_office()
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
 
@@ -167,7 +173,7 @@ func _weapons() -> void:
 		a.spd = 0.0
 		var p0: Vector2 = a.pos
 		g.player.weapon = id
-		g.player.ammo[id] = 500 if id != "piesci" else -1
+		g.player.ammo[id] = 500 if not id in ["piesci", "kamien"] else -1
 		var eff := false
 		var t := 0.0
 		while t < 10.0 and not eff:
@@ -297,6 +303,8 @@ func _arrest_and_garage() -> void:
 	g.heat = 50.0
 	g.cash = 1000.0
 	g.use()
+	_check(g.state == "dialog", "warsztat pyta, co zrobic")
+	g.dialog_pick(0)
 	_check(g.heat == 0.0 and g.cash == 750.0 and g.pcar == v, "warsztat gubi dym")
 	g._leave_car()
 	g.debt = 0.0
@@ -470,7 +478,7 @@ func _bot() -> void:
 	if g.state != "play":
 		return
 	match s["t"]:
-		"goto", "race", "collect", "act":
+		"goto", "race", "collect", "act", "queue":
 			if g.player_pos().distance_to(M.target) > 0.5:
 				if g.pcar != null:
 					g._leave_car()
@@ -513,3 +521,318 @@ func _bot() -> void:
 					if v.mode == "chase" or v.mode == "block":
 						g.vehicles.erase(v)
 						v.free()
+
+
+## Fotoradary, kontrole, lapowki, roboty drogowe i korki.
+func _roadlife() -> void:
+	var R = g.roadlife
+	if g.world.region != "makow":
+		g.load_region("makow")
+	_clear()
+	_heal()
+	g.state = "play"
+	g.missions.cur = {}
+	g.hero = ""
+	g.heat = 0.0
+	R.tick(DT)
+	var town: int = R.cams.filter(func(c): return g.world.built_up(c["pos"])).size()
+	_check(R.cams.size() >= 25 and town >= R.cams.size() / 2, "fotoradary: %d, w zabudowie %d" % [R.cams.size(), town])
+	for lim in [0, 60]:                                      # przepisowo i za szybko
+		var c: Dictionary = R.cams[1]
+		R.post.clear()
+		c["cd"] = 0.0
+		_tp(c["road"] - c["dir"] * 5.0)
+		var v = g.spawn_vehicle(2, c["road"] - c["dir"] * 5.0, c["dir"].angle(), "parked")
+		v.own = true
+		g.enter_vehicle(v)
+		for i in 60:
+			v.ang = c["dir"].angle()
+			v.vel = c["dir"] * (float(c["limit"]) + lim) / 11.2
+			g._update(DT)
+		_check(R.post.size() == (1 if lim > 0 else 0), "  przejazd %d km/h ponad limit: zdjec %d" % [lim, R.post.size()])
+		g._leave_car()
+		_clear()
+	var d0: float = g.debt
+	R.post[0][0] = 0.0
+	g._update(DT)
+	_check(g.debt > d0 + 90.0 and g.points > 0, "  mandat %d zl dopisany do dlugu, punkty %d" % [g.debt - d0, g.points])
+	# kontrola: trzezwy, pijany, ucieczka
+	for k in ["trzezwy", "pijany", "ucieczka"]:
+		_clear()
+		R._end_check()
+		g.heat = 0.0
+		g.drunk = 60.0 if k == "pijany" else 0.0
+		g.hs.erase("nolic")
+		var v = null
+		for t in 60:
+			var r: Dictionary = g.world.roads.nearest(g.world.center + Vector2.from_angle(t * 1.7) * (30.0 + t * 3.0), 30.0)
+			if r.is_empty():
+				continue
+			_tp(r["p"])
+			v = g.spawn_vehicle(2, r["p"], r["dir"].angle(), "parked")
+			v.own = true
+			g.enter_vehicle(v)
+			if R.start_check(26.0):
+				break
+			g._leave_car()
+			_clear()
+		var c: Dictionary = R.check
+		if c.is_empty():
+			_check(false, "kontrola drogowa nie stanela")
+			continue
+		v.pos = c["pos"] - c["dir"] * 8.0
+		v.ang = c["dir"].angle()
+		v.vel = Vector2.ZERO
+		g._update(DT)
+		if k == "ucieczka":
+			for i in 90:
+				v.vel = c["dir"] * 7.0
+				v.ang = c["dir"].angle()
+				g._update(DT)
+				if g.heat_level() > 0:
+					break
+			_check(g.heat_level() >= 2 and g.state == "play", "  przejazd przez kontrole daje dym %d" % g.heat_level())
+		else:
+			v.pos = c["pos"] - c["dir"] * 1.2
+			g._update(DT)
+			_check(g.state == "dialog", "  zatrzymanie do kontroli (%s)" % k)
+			g.dialog_pick(0)
+			if k == "pijany":
+				_check(g.state == "dialog", "  alkomat: %s" % g.dlg.get("title", ""))
+				d0 = g.debt
+				g.dialog_pick(0)
+				_check(g.debt == d0 + 600.0 and g.pcar == null and g.state == "play", "  mandat i dalej pieszo")
+			else:
+				_check(g.state == "play" and g.heat_level() == 0, "  trzezwy jedzie dalej")
+		if g.pcar != null:
+			g._leave_car()
+	R._end_check()
+	# lapowka
+	var got := 0
+	for i in 40:
+		_clear()
+		_heal()
+		g.heat = 0.0
+		g.wstyd = 0
+		g.set_heat_min(1)
+		g.cash = 1000.0
+		g._bribe_cd = 0.0
+		g.spawn_actor("policja", g.player.pos + Vector2(0.7, 0))
+		g.try_bribe()
+		got += 1 if g.heat_level() == 0 and g.cash < 1000.0 else 0
+	_check(got > 14 and got < 38, "lapowki: udane %d z 40" % got)
+	# roboty: zamkniecie z objazdem, wahadlo, korek
+	g.heat = 0.0
+	g.drunk = 0.0
+	_clear()
+	var c0: Vector2 = g.world.center
+	var w := {}
+	for i in 60:
+		w = R.start_work("zamkniete", c0, 5.0, 120.0) if w.is_empty() else w
+	_check(not w.is_empty() and g.world.roads.closed.has(g.world.roads.ekey(w["a"], w["b"])), "ulica zamknieta: %s" % w.get("name", "?"))
+	if not w.is_empty():
+		var rt: PackedVector2Array = g.world.roads.route(w["A"] - w["d"] * 1.0, w["B"] + w["d"] * 1.0)
+		var L := 0.0
+		for i in range(1, rt.size()):
+			L += rt[i].distance_to(rt[i - 1])
+		_check(L > w["l"] * 1.2, "  objazd %d m zamiast %d m" % [L * 4.32, w["l"] * 4.32])
+		_tp(g.world.roadside(w["A"], 0.8))
+		_sim(25.0)
+		var inn: int = g.vehicles.filter(func(q): return q.mode == "traffic" and R.in_works(q.pos) and absf((q.pos - w["mid"]).dot(w["d"])) < w["l"] * 0.5 - 1.5).size()
+		_check(w["node"] != null and inn == 0, "  zapory stoja, w wykopie aut: %d" % inn)
+		_check(g.world.is_solid_at(w["mid"] + w["d"] * (w["l"] * 0.5 - 1.4)) or g.world.blocked(w["mid"] + w["d"] * (w["l"] * 0.5 - 1.4), 0.1), "  zapora zatrzymuje")
+		R._end_work(w)
+		_check(not g.world.roads.closed.has(g.world.roads.ekey(w["a"], w["b"])), "  po robotach ulica znow otwarta")
+	for kind in ["wahadlo", "korek"]:
+		_clear()
+		w = {}
+		for i in 90:
+			w = R.start_work(kind, c0, 5.0, 200.0) if w.is_empty() else w
+		if w.is_empty():
+			_check(false, "nie znalazlo sie miejsce: " + kind)
+			continue
+		_tp(g.world.roadside(w["mid"] + Vector2(-w["d"].y, w["d"].x) * 30.0, 0.8))
+		_sim(2.0)
+		if kind == "korek":
+			var n: int = g.vehicles.filter(func(q): return q.jam).size()
+			_sim(10.0)
+			var sl: int = g.vehicles.filter(func(q): return q.jam and q.vel.length() < 1.2).size()
+			_check(n >= 5 and sl >= n / 2, "korek na %s: %d aut, wolnych %d" % [w["name"], n, sl])
+		else:                                                # po jednym aucie z kazdej strony: oba przejada, zadne w wykopie
+			var cars := []
+			_clear()
+			g._dir_t = 1e9
+			for s in [true, false]:
+				var p: Vector2 = w["mid"] - w["d"] * (w["l"] * 0.5 - 0.8) * (1.0 if s else -1.0)
+				var v = g.spawn_vehicle(1, p, 0.0, "traffic")
+				v.start_traffic({"p": p, "dir": w["d"], "way": w["way"], "a": w["a"], "b": w["b"]}, s)
+				cars.append(v)
+			var passed := [false, false]
+			var worst := 9.0
+			for i in int(60.0 / DT):
+				g._update(DT)
+				for j in 2:
+					if is_instance_valid(cars[j]) and not passed[j]:
+						var rel: Vector2 = cars[j].pos - w["mid"]
+						passed[j] = rel.dot(w["d"]) * (1.0 if j == 0 else -1.0) > 4.0
+						if absf(rel.dot(w["d"])) < 2.6:
+							worst = minf(worst, -rel.dot(Vector2(-w["d"].y, w["d"].x)))
+			_check(passed[0] and passed[1] and worst > -0.15, "wahadlo na %s: oba kierunki przejechaly, odstep od wykopu %.2f" % [w["name"], worst])
+	g._dir_t = 0.0
+	while not R.works.is_empty():
+		R._end_work(R.works[0])
+
+
+## Sklep z bronia, przychodnia, dyskonty.
+func _town() -> void:
+	for id in ["makow", "ostroleka"]:
+		if g.world.region != id:
+			g.load_region(id)
+		_clear()
+		_heal()
+		g.heat = 0.0
+		var by := {}
+		for s in g.spots:
+			by[s["kind"]] = by.get(s["kind"], []) + [s]
+		_check(by.has("bron") and by.has("clinic") and by.get("disc", []).size() >= 5, "%s: sklep z bronia, przychodnia, dyskontow %d" % [id, by.get("disc", []).size()])
+		for k in ["bron", "clinic", "disc"]:
+			_check(not g.world.blocked(by[k][0]["pos"] + Vector2(0, 0.45), 0.12) or not g.world.blocked(by[k][0]["pos"], 0.12), "  da sie podejsc: " + k)
+	g.load_region("makow")
+	g.player.ammo = g.Weapons.START.duplicate()
+	g.shop_kind = "bron"
+	g.cash = 10000.0
+	g.buy("pistolet")
+	var c1: float = 10000.0 - g.cash
+	g.buy("pistolet")
+	_check(g.player.ammo.has("pistolet") and 10000.0 - g.cash - c1 < c1 * 0.5, "bron %d zl, potem sama amunicja %d zl" % [c1, 10000.0 - g.cash - c1])
+	g.player.hp = 15.0
+	g._clinic()
+	var cost: int = g.clinic_cost()
+	g.dialog_pick(0)
+	_check(g.player.hp == 100.0 and g.recover > 80.0 and cost >= 500, "leczenie za %d zl" % cost)
+	g._update(DT)
+	_check(g.player.k_walk < 0.65 and g.player.k_run < 0.4, "  po leczeniu wolny chod")
+	_sim(95.0)
+	_heal()
+	g._update(DT)
+	_check(g.player.k_walk == 1.0, "  i powrot do formy po poltorej minuty")
+	_check(g.Shops.is_open("stonka", 12.0, 2) and not g.Shops.is_open("stonka", 12.0, 6) and g.Shops.is_open("ropucha", 12.0, 6), "niedziela: Stonka zamknieta, Ropucha otwarta")
+	g.shop_kind = "disc:ropucha"
+	g.drunk = 0.0
+	g.buy("piwo")
+	_check(g.drunk > 10.0 and g.promile() > 0.2, "piwo: %.2f promila" % g.promile())
+	g.buy("kawa")
+	_check(g.drunk == 0.0, "  kawa trzezwi")
+
+
+## Kazda postac znajduje i wykorzystuje swoje okazje.
+func _heroes() -> void:
+	var H = g.heroes
+	for h in H.ORDER:
+		_clear()
+		H.clear()
+		if g.pcar != null:
+			g._leave_car()
+		g.hs = {}
+		g.hero = h
+		g.player.dress(h)
+		g.heat = 0.0
+		g.day = 1
+		g.clock = 0.5
+		var seen := {}
+		var c0: float = g.cash
+		var t := 0.0
+		var i := 0
+		var spots: Array = ["Rynek", "poi:atm", "poi:park", "poi:clinic", "poi:shop", "poi:school", "poi:pharm", "poi:bar"]
+		while t < 150.0 and seen.size() < _kinds(H.LIST[h]["op"]):
+			if int(t / 9.0) >= i:                             # co kilka sekund w innym miejscu
+				_tp(g.world.find_start(Vector2i(g.act_place(spots[i % spots.size()]))))
+				i += 1
+			H.hold = true
+			g.state = "play"
+			_heal()
+			g.heat = 0.0
+			g.player.hp = 50.0
+			g.cash = maxf(g.cash, 300.0)
+			var b: Array = H.opps.map(func(o): return o["k"])
+			if not H.opps.is_empty():
+				g.player.pos = H.opps[0]["pos"] + Vector2(0.3, 0)
+			g._update(DT)
+			t += DT
+			for k in b:
+				if H.opps.filter(func(o): return o["k"] == k).size() < b.count(k) and g.player.pos != Vector2.ZERO:
+					seen[k] = true
+			if g.pcar != null:
+				g.pcar.vel = Vector2.ZERO
+				g._leave_car()
+		H.hold = false
+		_check(seen.size() == _kinds(H.LIST[h]["op"]), "%s: okazje %s po %.0f s" % [H.LIST[h]["name"], ", ".join(seen.keys()), t])
+	g.hero = "kukiryniarz"
+	H.clear()
+	g.heat = 0.0
+	var rr: Dictionary = g.world.roads.nearest(g.world.place_pos("Ciemniewo") + Vector2(0, 150), 60.0)
+	_tp(rr["p"])
+	g.player.facing = rr["dir"]
+	H.press()
+	_check(g.pcar != null and g.pcar.body == 13 and g.player.visible, "hulajnoga na zawolanie, jezdziec widoczny")
+	for i in 60:
+		g.pcar.physics(DT, 1.0, 0.0, false)
+	_check(g.pcar.speed > 3.5, "  jedzie %.0f km/h" % (g.pcar.speed * 11.2))
+	g._leave_car()
+	g.hero = "gruz"
+	var v = g.spawn_vehicle(1, g.player.pos, 0.0, "parked")
+	v.own = true
+	g.enter_vehicle(v)
+	g.cash = 0.0
+	g._garage_menu()
+	g.dialog_pick(1)
+	_check(g.cash > 100.0 and g.pcar == null, "handlarzyk sprzedaje auto za %d zl" % g.cash)
+	# postac w zapisie
+	var d: Dictionary = g._snapshot()
+	g.hero = "rencista"
+	g._restore(JSON.parse_string(JSON.stringify(d)))
+	_check(g.hero == "gruz", "postac wraca z zapisem")
+	g.state = "play"
+
+
+func _kinds(a: Array) -> int:
+	var u := {}
+	for k in a:
+		u[k] = true
+	return u.size()
+
+
+## Sprawy urzedowe: dlugie i z problemami, ale kazda da sie skonczyc, takze zaczeta w nocy albo w weekend.
+func _office() -> void:
+	g.hero = ""
+	g.world.region == "makow" or g.load_region("makow")
+	for n in g.missions.OFFICE.size():
+		var m: Dictionary = g.missions.OFFICE[n]
+		_clear()
+		if g.pcar != null:
+			g._leave_car()
+		g.state = "play"
+		g.heat = 0.0
+		g.debt = 1000.0
+		g.points = 30
+		g.hs["nolic"] = true
+		g.day = [1, 5, 2, 6, 3, 4][n]
+		g.clock = [0.5, 0.5, 0.95, 0.1, 0.4, 0.62][n]
+		g.missions.start(m)
+		var t := 0.0
+		var waits := 0
+		while g.missions.active() and t < 1200.0:
+			if g.state == "dialog":
+				g.dialog_pick(0)
+				waits += 1
+			_bot()
+			g._update(DT)
+			t += DT
+			_heal()
+		_check(g.missions.done.has(m["id"]), "sprawa „%s”: %.0f s, czekania na otwarcie: %d" % [m["title"], t, waits])
+		if m.get("clear", "") == "points":
+			_check(g.points == 0 and not g.hs.has("nolic"), "  prawo jazdy odzyskane")
+		if m.get("clear", "") == "debt":
+			_check(g.debt < 600.0, "  dlug po umorzeniu: %d zl" % g.debt)
+		if g.missions.active():
+			g.missions.fail("test")

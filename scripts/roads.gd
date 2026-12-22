@@ -16,6 +16,8 @@ var _ww := PackedByteArray()
 var _wf := PackedByteArray()        # 1 przejezdna i polaczona z siecia, 2 jednokierunkowa
 var _wn := PackedInt32Array()
 var _names: Array = []
+var _wv := PackedByteArray()        # ograniczenie predkosci z mapy (0 = brak)
+var closed := {}                    # zamkniete odcinki (roboty): klucz pary wezlow -> true
 var _ps := PackedInt32Array()       # poczatek kawalkow chunka
 var _di := PackedInt32Array()       # krazki na wezlach: wezel, droga
 var _ds := PackedInt32Array()
@@ -47,6 +49,8 @@ func load_data(world) -> void:
 	_wf = world._sec("wf")
 	_wn = world._sec("wn").to_int32_array()
 	_names = world.meta["names"]
+	_wv = world._sec("wv") if world.meta["sec"].has("wv") else PackedByteArray()
+	closed.clear()
 	astar.reserve_space(n)
 	for i in n:
 		if _deg[i] > 0:
@@ -131,6 +135,24 @@ func kind(wi: int) -> int:
 	return wk[wi]
 
 
+func maxspeed(wi: int) -> int:
+	return _wv[wi] if wi < _wv.size() else 0
+
+
+static func ekey(a: int, b: int) -> int:
+	return mini(a, b) * 1000000 + maxi(a, b)
+
+
+## Zamyka albo otwiera odcinek dla ruchu i dla nawigacji.
+func set_closed(a: int, b: int, on: bool) -> void:
+	if on:
+		closed[ekey(a, b)] = true
+		if astar.are_points_connected(a, b):
+			astar.disconnect_points(a, b)
+	elif closed.erase(ekey(a, b)):
+		astar.connect_points(a, b)
+
+
 func one_way(wi: int) -> bool:
 	return _wf[wi] & 2 == 2
 
@@ -170,7 +192,7 @@ func next_node(from: int, cur: int, rng: RandomNumberGenerator) -> Array:
 	var ws := []
 	for o in opts:
 		var k := 0.0
-		if o[0] != from and o[2] == 1:
+		if o[0] != from and o[2] == 1 and not closed.has(ekey(cur, o[0])):
 			var dd := (nodes[o[0]] - nodes[cur]).normalized()
 			var kd := wk[o[1]]
 			k = 0.15 + pow(maxf(0.0, din.dot(dd) * 0.5 + 0.5), 2.0)

@@ -5,6 +5,7 @@ extends Control
 const FONT_D: Font = preload("res://fonts/Anton-Regular.ttf")
 const FONT_UI_FILE: Font = preload("res://fonts/Oswald-Variable.ttf")
 const LOGO: Texture2D = preload("res://textures/logo.webp")
+const HEROES_TEX: Texture2D = preload("res://textures/heroes.webp")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 
 const GREEN := Color("#0b6b43")
@@ -50,6 +51,11 @@ var _mini: ColorRect
 var _ovk := 0.5                     # piksele podgladu na kafel
 var _border := ["", ""]
 var _border_t := 0.0
+var _white := 0.0
+var _hero := "dilerek"              # postac podswietlona na ekranie wyboru
+var _new_name := ""                 # nazwa zakladanego konta
+var _limit := 50
+var _limit_t := 0.0
 var _zoom := 1.0
 var _route_to := Vector2.INF
 
@@ -92,6 +98,13 @@ func _ready() -> void:
 	_btn("gun", "BROŃ", Vector2(-240, -182), Vector2(98, 72))
 	_btn("map", "MAPA", Vector2(-232, 14), Vector2(74, 44))
 	_btn("menu", "MENU", Vector2(-314, 14), Vector2(74, 44))
+	_btn("opp", "OKAZJA", Vector2(-352, -96), Vector2(100, 72))
+	_btn("bribe", "KOPERTA", Vector2(-352, -182), Vector2(100, 72))
+	btns["opp"].button_down.connect(func():
+		game.heroes.hold = true
+		game.opp_press())
+	btns["opp"].button_up.connect(func(): game.heroes.hold = false)
+	btns["bribe"].pressed.connect(func(): game.try_bribe())
 	btns["fire"].button_down.connect(func(): game.btn_fire = true)
 	btns["fire"].button_up.connect(func(): game.btn_fire = false)
 	btns["run"].button_down.connect(func(): game.btn_sprint = true)
@@ -165,6 +178,15 @@ func car_name(t: String) -> void:
 
 func hurt_flash() -> void:
 	_hurt = 1.0
+
+
+func white_flash() -> void:
+	_white = 1.0
+
+
+func open_dialog() -> void:
+	_sel = 0
+	_clicks = []
 
 
 func weapon_flash() -> void:
@@ -243,13 +265,18 @@ func _draw() -> void:
 	var now := Time.get_ticks_msec()
 	var dt := clampf((now - _last) / 1000.0, 0.0, 0.1)
 	_last = now
-	for k in ["_msg_t", "_head_t", "_sign_t", "_car_t", "_hurt", "_wflash", "_oflash", "_rep_t", "_border_t"]:
-		set(k, maxf(0.0, get(k) - dt * (2.0 if k == "_hurt" else 1.0)))
+	for k in ["_msg_t", "_head_t", "_sign_t", "_car_t", "_hurt", "_wflash", "_oflash", "_rep_t", "_border_t", "_white", "_limit_t"]:
+		set(k, maxf(0.0, get(k) - dt * (2.0 if k == "_hurt" else 3.0 if k == "_white" else 1.0)))
 	var sz := size
 	_mini.visible = false
 	_edit.visible = screen == "nowe" and game.state == "menu"
 	for id in btns:
 		btns[id].visible = game.touch and game.state == "play"
+	if game.touch and game.state == "play":
+		btns["opp"].visible = game.in_queue() or not game.heroes.near().is_empty() or (game.mod("scooter", 0.0) > 0.0 and game.pcar == null)
+		btns["opp"].text = "PREZENT" if game.in_queue() else "OKAZJA" if not game.heroes.near().is_empty() else "HULAJNOGA"
+		btns["opp"].add_theme_font_size_override("font_size", 20 if btns["opp"].text.length() < 8 else 16)
+		btns["bribe"].visible = game.bribe_target() != null
 	btns["use"].text = "WYJDŹ" if game.pcar != null else "UŻYJ"
 	btns["run"].text = "RĘCZNY" if game.pcar != null else "BIEG"
 	if game.state == "bus":
@@ -272,8 +299,12 @@ func _draw() -> void:
 			_shop(sz)
 		"pause":
 			_pause(sz)
+		"dialog":
+			_dialog(sz)
 		"down":
 			_down(sz)
+	if _white > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(1, 1, 0.96, 0.75 * _white * _white))
 	if game.fade > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.035, 0.04, clampf(game.fade, 0, 1)))
 
@@ -312,17 +343,67 @@ func _world_overlay() -> void:
 		c.a = clampf(f["t"] / 0.4, 0.0, 1.0)
 		_t(f["text"], _scr(f["pos"], 0.4) + Vector2(0, -14 - f["rise"] * 24.0), 17, c, 1, FONT_D, 5)
 	if game.state == "play":
+		_opps()
 		var s: Dictionary = game.near_spot(1.6 if game.pcar != null else 0.95)
 		var key := "UŻYJ" if game.touch else "E"
 		if not s.is_empty() and (s["kind"] == "garage") == (game.pcar != null):
 			var tx: String = s["label"]
 			if s["kind"] == "garage":
-				tx += "  ·  malowanie i naprawa %d zł" % game.GARAGE_COST
+				tx += "  ·  malowanie i naprawa %d zł" % int(game.GARAGE_COST * game.mod("garage", 1.0))
+			elif s["kind"] == "disc" and not game.Shops.is_open(s["fac"], game.clock * 24.0, game.day % 7):
+				tx += "  ·  zamknięte"
+			elif s["kind"] == "clinic" and game.player.hp < game.hp_max() - 1.0:
+				tx = "Przychodnia  ·  leczenie %d zł" % game.clinic_cost()
 			_prompt(_scr(s["pos"], 0.6) + Vector2(0, -34), key, tx)
 		elif game.pcar == null:
 			var v = game.near_vehicle()
 			if v != null:
 				_prompt(_scr(v.pos, 0.4) + Vector2(0, -36), key, v.car_name)
+
+
+## Znaczniki okazji postaci: kolo z symbolem, pierscien postepu przy przytrzymaniu i podpowiedz.
+func _opps() -> void:
+	if game.hero == "":
+		return
+	var H = game.heroes
+	var col := Color(H.LIST[game.hero]["col"])
+	var n: Dictionary = H.near()
+	var t := Time.get_ticks_msec() / 1000.0
+	for o in H.opps:
+		var q := _scr(o["pos"], 0.7) + Vector2(0, -16 - absf(sin(t * 2.6)) * 5.0)
+		if not Rect2(Vector2.ZERO, size).grow(20).has_point(q):
+			continue
+		draw_circle(q, 13.0, INK)
+		draw_circle(q, 11.0, col)
+		draw_colored_polygon(PackedVector2Array([q + Vector2(-5, 11), q + Vector2(5, 11), q + Vector2(0, 18)]), INK)
+		var sg: String = H.OPS[o["k"]][0]
+		_t(sg, q + Vector2(0, 6), 16 if sg.length() < 2 else 13, Color.WHITE, 1, FONT_D)
+		if o["prog"] > 0.0:
+			draw_arc(q, 16.0, -PI * 0.5, -PI * 0.5 + TAU * minf(1.0, o["prog"]), 28, YELLOW, 4.0, true)
+	if not n.is_empty():
+		_prompt(_scr(n["pos"], 0.7) + Vector2(0, -54), "OKAZJA" if game.touch else "G", H.OPS[n["k"]][1] + "  ·  przytrzymaj")
+	var b = game.bribe_target()
+	if b != null:
+		_prompt(_scr(b.pos, 0.5) + Vector2(0, -98 if game.arrest > 0.05 else -52), "KOPERTA" if game.touch else "B", "Łapówka %d zł  ·  szansa %d%%" % [game.bribe_cost(), int(game.bribe_chance() * 100.0)])
+
+
+## Wycinek atlasu z portretem postaci.
+func _portrait(h: String, r: Rect2, frame: Color, bw := 3, dim := 1.0) -> void:
+	var i: int = game.HeroesScript.ORDER.find(h)
+	draw_rect(r.grow(bw), INK)
+	if i < 0:
+		draw_rect(r, Color("#3a4048"))
+		_t("?", r.get_center() + Vector2(0, r.size.y * 0.2), int(r.size.y * 0.6), PAPER, 1, FONT_D)
+	else:
+		var src := Rect2((i % 5) * 384.0, (i / 5) * 480.0, 384.0, 480.0)
+		var k := r.size.x / r.size.y                          # przycina do proporcji ramki, od gory
+		if k > 0.8:
+			src.size.y = 384.0 / k
+		else:
+			src.position.x += (384.0 - 480.0 * k) * 0.5
+			src.size.x = 480.0 * k
+		draw_texture_rect_region(HEROES_TEX, r, src, Color(dim, dim, dim))
+	draw_rect(r.grow(bw * 0.5), frame, false, bw)
 
 
 func _star(c: Vector2, r: float, col: Color) -> void:
@@ -370,22 +451,20 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 	if _border_t > 0.0:
 		var ba := clampf(_border_t / 0.5, 0, 1) * clampf((4.5 - _border_t) / 0.25, 0, 1)
 		var bw := maxf(_w(_border[0], 26), _w(_border[1], 16)) + 90.0
-		var br := Rect2(sz.x * 0.5 - bw * 0.5, 62, bw, 62)
+		var br := Rect2(sz.x * 0.5 - bw * 0.5, 72, bw, 80)
 		_plate(br, Color(BLUE, ba), 8, Color(1, 1, 1, ba), 3)
-		_t("Inny obszar administracyjny", Vector2(sz.x * 0.5, 56), 13, Color(PAPER, ba), 1, null, 4)
-		_t(_border[0], Vector2(sz.x * 0.5, br.position.y + 33), 26, Color(1, 1, 1, ba), 1)
-		_t(_border[1], Vector2(sz.x * 0.5, br.position.y + 53), 16, Color(1, 1, 1, ba * 0.9), 1)
+		_t("Inny obszar administracyjny", Vector2(sz.x * 0.5, br.position.y + 18), 12, Color(1, 1, 1, ba * 0.8), 1)
+		_t(_border[0], Vector2(sz.x * 0.5, br.position.y + 46), 26, Color(1, 1, 1, ba), 1)
+		_t(_border[1], Vector2(sz.x * 0.5, br.position.y + 67), 16, Color(1, 1, 1, ba * 0.9), 1)
 	if game.wstyd > 0:
 		_t("wstyd %d  ·  %s" % [game.wstyd, game.WSTYD[game.wstyd_level()]], Vector2(sz.x - 18.0, 158), 13, Color("#ffb0d0"), 2, null, 3)
-	if game.drunk > 0.0:
-		_t("chwiejny krok: %d s" % int(game.drunk), Vector2(sz.x - 18.0, 175), 13, Color("#ffe07a"), 2, null, 3)
 	for e in game.events.today:
 		if e["on"] and e["kind"] == "mecz" and e["pos"].distance_to(game.player_pos()) < 26.0:
 			var a: String = game.events.CLUBS[game.world.region]
 			var b: String = game.events.rival(game.day)
 			var sc := "%d : %d" % e["score"]
 			var mw := _w(a, 16) + _w(b, 16) + 150.0
-			var mr2 := Rect2(clampf(sz.x * 0.5 - mw * 0.5, 470.0, maxf(470.0, sz.x - 170.0 - mw)), 14, mw, 34)
+			var mr2 := Rect2(clampf(sz.x * 0.5 - mw * 0.5, 510.0, maxf(510.0, sz.x - 170.0 - mw)), 14, mw, 34)
 			_plate(mr2, TAR, 6)
 			draw_rect(Rect2(mr2.position + Vector2(6, 6), Vector2(5, 22)), Color("#c8372d"))
 			draw_rect(Rect2(mr2.end - Vector2(11, 28), Vector2(5, 22)), Color("#2f62b8"))
@@ -396,7 +475,11 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 	# --- zdrowie, kamizelka, kondycja: pasy na jezdni
 	_hp = lerpf(_hp, pl.hp, minf(1.0, dt * 8.0))
 	var bx := 198.0
-	_lane_bar(Vector2(bx, 20), 160.0, _hp / 100.0, RED if pl.hp < 30.0 and int(t * 4.0) % 2 == 0 else Color("#e9e4d3"), "ZDROWIE")
+	if game.hero != "":
+		var hc := Color(game.heroes.LIST[game.hero]["col"])
+		_portrait(game.hero, Rect2(199, 18, 46, 58), hc if game.heat_level() == 0 or int(t * 3.0) % 2 == 0 else Color("#6d8dff"), 3, 0.55 if pl.hp < 30.0 and int(t * 4.0) % 2 == 0 else 1.0)
+		bx = 258.0
+	_lane_bar(Vector2(bx, 20), 160.0, _hp / game.hp_max(), RED if pl.hp < 30.0 and int(t * 4.0) % 2 == 0 else Color("#e9e4d3"), "ZDROWIE")
 	if pl.armor > 0.5:
 		_lane_bar(Vector2(bx, 48), 160.0, pl.armor / 100.0, Color("#ff8a1f"), "KAMIZELKA")
 	elif game.pcar != null:
@@ -412,6 +495,33 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 			_t("WIDZĄ CIĘ", Vector2(bx, 122), 13, Color("#ff9d8a"), 0, null, 3)
 		elif lv > 0:
 			_t("ZNIKASZ…", Vector2(bx, 122), 13, Color("#bfe3b4"), 0, null, 3)
+	# --- stan postaci: krotkie linie pod paskami
+	var notes := []
+	if game.drunk > 0.0:
+		notes.append(["%s promila  ·  chwiejny krok %d s" % [str(game.promile()).replace(".", ","), int(game.drunk)], Color("#ffe07a")])
+	if game.recover > 0.0:
+		notes.append(["rekonwalescencja: wolny chód %d s" % int(game.recover), Color("#bfe9e9")])
+	if game.boost > 0.0:
+		notes.append(["kryształek: %d s" % int(game.boost + 1.0), Color("#7fe6f2")])
+	if game.crash > 0.0:
+		notes.append(["zjazd: nogi z waty %d s" % int(game.crash + 1.0), Color("#ff9d8a")])
+	if game.hs.get("energy", 0.0) > 0.0:
+		notes.append(["energetyk: %d s" % int(game.hs["energy"] + 1.0), Color("#9bd36a")])
+	if game.hs.get("charge", 0.0) > 0.0:
+		notes.append(["pełna bateria: %d s" % int(game.hs["charge"] + 1.0), Color("#9bd36a")])
+	if game.hero == "dilerek":
+		notes.append(["towar: %d" % int(game.hs.get("stash", 0)), Color(PAPER, 0.85)])
+	if game.hs.get("nolic", false):
+		notes.append(["bez prawa jazdy  ·  odzyskasz w urzędzie", Color("#ff9d8a")])
+	elif game.points > 0:
+		notes.append(["punkty karne: %d / 24" % game.points, Color(PAPER, 0.8)])
+	if not game.heroes.errand.is_empty():
+		notes.append(["dostawa: %d s, %d zł" % [int(game.heroes.errand["t"]), game.heroes.errand["pay"]], Color("#ffb070")])
+		_arrow(game.heroes.errand["pos"], Color("#e8651f"))
+	var ny := 296.0
+	for q in notes:
+		_t(q[0], Vector2(20, ny), 13, q[1], 0, null, 3)
+		ny += 16.0
 	# --- kasa, dlug, bron
 	var rx := sz.x - 18.0
 	_t(fmt(game.cash) + " zł", Vector2(rx, 46), 34, PAPER, 2, FONT_D, 7)
@@ -439,6 +549,15 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		if tm >= 0.0:
 			_t("%d:%02d" % [int(tm) / 60, int(tm) % 60], Vector2(r.end.x - 14, r.position.y + 25), 21, YELLOW if tm > 15.0 else RED, 2, FONT_D)
 		_arrow(game.missions.waypoint(), YELLOW)
+		if game.missions.step_data()["t"] == "queue" and game.missions.st.get("in", false):       # wyswietlacz numerkow
+			var q: Dictionary = game.missions.st
+			var nr := Rect2(sz.x * 0.5 - 130, 162, 260, 62)
+			_plate(nr, INK, 6, Color("#5a2a22"), 3)
+			_t("OKIENKO OBSŁUGUJE", nr.position + Vector2(14, 18), 11, Color("#ff9d8a"))
+			_t("%03d" % (q["my"] - q["num"]), nr.position + Vector2(14, 52), 32, Color("#ff5a3c"), 0, FONT_D)
+			_t("TWÓJ NUMEREK", nr.position + Vector2(140, 18), 11, PAPER)
+			_t("%03d" % q["my"], nr.position + Vector2(140, 52), 32, PAPER, 0, FONT_D)
+			_t("PREZENT: bombonierka 40 zł" if game.touch else "G: bombonierka 40 zł", Vector2(sz.x * 0.5, 240), 13, YELLOW, 1, null, 4)
 	elif game.stats["missions"] < 2:
 		var best := Vector2.INF
 		var bf := ""
@@ -475,10 +594,17 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		_plate(r, Color(GREEN, a), 8, Color(1, 1, 1, a), 3)
 		_t(_sign, Vector2(sz.x * 0.5, r.position.y + 35), 30, Color(1, 1, 1, a), 1)
 	if _car_t > 0.0 and game.pcar != null:
-		_t(_car, Vector2(sz.x * 0.5, sz.y - 40), 22, Color(PAPER, clampf(_car_t, 0, 1)), 1, FONT_D, 6)
+		_t(_car, Vector2(sz.x * 0.5, sz.y - 46), 22, Color(PAPER, clampf(_car_t, 0, 1)), 1, FONT_D, 6)
 	if game.pcar != null:
-		var kmh := int(absf(game.pcar.speed) * ScaleCfg.METRES_PER_TILE * 3.6 * 0.72)
-		_t("%d km/h" % kmh, Vector2(sz.x * 0.5, sz.y - 12), 15, Color(PAPER, 0.9), 1, null, 4)
+		var kmh: int = game.kmh()
+		if _limit_t <= 0.0:
+			_limit_t = 0.35
+			_limit = game.world.limit_at(game.pcar.pos)
+		var lc := Vector2(sz.x * 0.5 - 52, sz.y - 20)           # znak z ograniczeniem obok predkosci
+		draw_circle(lc, 15.0, RED)
+		draw_circle(lc, 11.5, Color.WHITE)
+		_t(str(_limit), lc + Vector2(0, 5), 13, INK, 1, FONT_D)
+		_t("%d km/h" % kmh, Vector2(sz.x * 0.5 - 28, sz.y - 13), 18, Color("#ff8a78") if kmh > _limit + 10 else PAPER, 0, null, 4)
 	# --- naglowek i komunikat
 	if _head_t > 0.0:
 		var a := clampf(_head_t / 0.6, 0, 1) * clampf((7.0 - _head_t) / 0.25, 0, 1)
@@ -499,7 +625,7 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		var w := 0.0
 		for l in lines:
 			w = maxf(w, _w(l, 17))
-		var r := Rect2(sz.x * 0.5 - w * 0.5 - 16, sz.y - 66 - lines.size() * 22.0, w + 32, lines.size() * 22.0 + 14)
+		var r := Rect2(sz.x * 0.5 - w * 0.5 - 16, sz.y - (66 if game.pcar == null else 88) - lines.size() * 22.0, w + 32, lines.size() * 22.0 + 14)
 		_plate(r, Color(TAR, 0.92 * a), 7)
 		for i in lines.size():
 			_t(lines[i], Vector2(sz.x * 0.5, r.position.y + 23 + i * 22), 17, Color(PAPER, a), 1)
@@ -642,6 +768,22 @@ func _minimap(r: Rect2) -> void:
 			if r.grow(-7).has_point(q):
 				_star(q, 9.0, INK)
 				_star(q, 7.0, Color("#c98cff"))
+	for c in game.roadlife.cams:
+		if c["pos"].distance_squared_to(pp) < span * span * 2.0 and game.day > c["dead"] + 1:
+			var q: Vector2 = put.call(c["pos"])
+			if r.grow(-5).has_point(q):
+				_cam_icon(q, 4.0)
+	for w in game.roadlife.works:
+		_work_mark(put.call(w["A"]), put.call(w["B"]), put.call(w["mid"]), w["kind"], r.grow(-6), 5.0)
+	for o in game.heroes.opps:
+		var q: Vector2 = put.call(o["pos"])
+		if r.grow(-4).has_point(q):
+			draw_circle(q, 4.0, INK)
+			draw_circle(q, 2.8, Color(game.heroes.LIST[game.hero]["col"]).lightened(0.25))
+	if not game.heroes.errand.is_empty():
+		var q: Vector2 = (put.call(game.heroes.errand["pos"]) as Vector2).clamp(r.position + Vector2(8, 8), r.end - Vector2(8, 8))
+		draw_circle(q, 6.0, INK)
+		draw_circle(q, 4.0, Color("#e8651f"))
 	for v in game.vehicles:
 		if v.mode == "chase" or v.mode == "block":
 			var q: Vector2 = put.call(v.pos)
@@ -663,6 +805,26 @@ func _minimap(r: Rect2) -> void:
 	draw_colored_polygon(PackedVector2Array([c + d * 9, c - d * 6 + d.orthogonal() * 6, c - d * 3, c - d * 6 - d.orthogonal() * 6]), Color.WHITE)
 
 
+func _cam_icon(q: Vector2, r: float) -> void:
+	draw_rect(Rect2(q - Vector2(r, r) * 1.2, Vector2(r, r) * 2.4), INK)
+	draw_rect(Rect2(q - Vector2(r, r), Vector2(r, r) * 2.0), YELLOW)
+	draw_circle(q, r * 0.55, INK)
+
+
+## Roboty i korek: odcinek ulicy i znak.
+func _work_mark(a: Vector2, b: Vector2, m: Vector2, kind: String, r: Rect2, s: float) -> void:
+	if not r.has_point(m):
+		return
+	if r.has_point(a) and r.has_point(b):
+		draw_line(a, b, RED if kind == "zamkniete" else Color("#ff8a1f"), 3.0)
+	if kind == "zamkniete":
+		draw_circle(m, s, RED)
+		draw_rect(Rect2(m - Vector2(s * 0.65, s * 0.22), Vector2(s * 1.3, s * 0.44)), PAPER)
+	else:
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -s * 1.2), m + Vector2(s * 1.2, s), m + Vector2(-s * 1.2, s)]), RED)
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -s * 0.6), m + Vector2(s * 0.7, s * 0.7), m + Vector2(-s * 0.7, s * 0.7)]), YELLOW)
+
+
 func _spot_icon(q: Vector2, s: Dictionary, r: float) -> void:
 	match s["kind"]:
 		"board":
@@ -674,6 +836,20 @@ func _spot_icon(q: Vector2, s: Dictionary, r: float) -> void:
 		"shop":
 			draw_circle(q, r, Color("#b0508a"))
 			_t("J", q + Vector2(0, r * 0.75), int(r * 2.0), PAPER, 1, FONT_D)
+		"bron":
+			draw_circle(q, r * 1.1, Color("#c0392b"))
+			_t("B", q + Vector2(0, r * 0.75), int(r * 2.0), PAPER, 1, FONT_D)
+		"clinic":
+			draw_circle(q, r * 1.1, PAPER)
+			draw_rect(Rect2(q - Vector2(r * 0.7, r * 0.25), Vector2(r * 1.4, r * 0.5)), RED)
+			draw_rect(Rect2(q - Vector2(r * 0.25, r * 0.7), Vector2(r * 0.5, r * 1.4)), RED)
+		"urzad":
+			draw_circle(q, r * 1.1, Color("#5b6470"))
+			_t("U", q + Vector2(0, r * 0.75), int(r * 2.0), PAPER, 1, FONT_D)
+		"disc":
+			var dc := Color(game.Shops.CHAINS[s["fac"]][2])
+			draw_rect(Rect2(q - Vector2(r, r) * 0.75, Vector2(r, r) * 1.5), INK)
+			draw_rect(Rect2(q - Vector2(r, r) * 0.6, Vector2(r, r) * 1.2), dc)
 		"kasa":
 			draw_circle(q, r, GREEN)
 			_t("K", q + Vector2(0, r * 0.75), int(r * 2.0), PAPER, 1, FONT_D)
@@ -703,6 +879,9 @@ func _weapon_icon(id: String, c: Vector2, s: float) -> void:
 			for i in 4:
 				draw_circle(c + Vector2(-0.55 + i * 0.36, -0.2) * k, k * 0.26, Color("#f0c8a0"))
 			draw_rect(Rect2(c + Vector2(-0.75, -0.1) * k, Vector2(1.45, 0.8) * k), Color("#e6b48c"))
+		"kamien":
+			draw_colored_polygon(P.call([-0.8, 0.3, -0.5, -0.45, 0.1, -0.7, 0.75, -0.25, 0.8, 0.35, 0.2, 0.7, -0.5, 0.65]), Color("#8d8f90"))
+			draw_colored_polygon(P.call([-0.5, -0.45, 0.1, -0.7, 0.75, -0.25, 0.05, -0.1]), Color("#b4b6b5"))
 		"rzut":
 			draw_colored_polygon(P.call([-0.9, 0.1, -0.3, -0.5, 0.8, -0.3, 0.9, 0.35, -0.7, 0.55]), Color("#9a6a4a"))
 			draw_circle(c + Vector2(0.3, -0.05) * k, k * 0.3, Color("#3b2a1e"))
@@ -777,11 +956,13 @@ func _menu(sz: Vector2) -> void:
 	else:
 		_t(_line(_summary("auto")), Vector2(c.x, y), 17, PAPER, 1, null, 5)
 		_button(Rect2(c.x - 230, y + 14, 460, 46), "Graj jako %s" % acc.name_of(acc.current), "graj", true)
+		if game.hero != "":
+			_portrait(game.hero, Rect2(c.x - 312, y + 14, 70, 90), Color(game.heroes.LIST[game.hero]["col"]))
 		_button(Rect2(c.x - 230, y + 68, 225, 36), "Wczytaj zapis", "wczytaj")
 		_button(Rect2(c.x + 5, y + 68, 225, 36), "Konta graczy (%d)" % acc.list.size(), "konta")
-	var help := ["WASD ruch i jazda   ·   E wsiądź / użyj   ·   mysz albo spacja atak   ·   Q / Tab / kółko broń", "Shift bieg   ·   spacja w aucie: ręczny   ·   M mapa   ·   R radio   ·   H klakson   ·   Esc pauza i zapis"]
+	var help := ["WASD ruch i jazda   ·   E wsiądź / użyj   ·   mysz albo spacja atak   ·   Q / Tab / kółko broń", "G okazja postaci   ·   B łapówka   ·   Shift bieg   ·   spacja w aucie: ręczny   ·   M mapa   ·   R radio   ·   H klakson   ·   Esc pauza i zapis"]
 	if game.touch:
-		help = ["Lewa strona ekranu: ruch i jazda. Po prawej: ogień, użyj, bieg, broń. U góry: mapa i menu z zapisem."]
+		help = ["Lewa strona ekranu: ruch i jazda. Po prawej: ogień, użyj, bieg, broń, a okazja i koperta, gdy są w zasięgu. U góry: mapa i menu z zapisem."]
 	for i in help.size():
 		_t(help[i], Vector2(c.x, y + 132 + i * 23), 15, PAPER, 1, null, 4)
 	_t("Mapa: © autorzy OpenStreetMap (ODbL). Frakcje, partie, kluby i postacie są zmyślone.", Vector2(c.x, sz.y - 12), 13, Color(PAPER, 0.8), 1, null, 3)
@@ -817,6 +998,8 @@ func open_screen(s: String) -> void:
 	_sel = 0
 	_err = ""
 	_info = {}
+	if s == "postac":
+		_sel = game.HeroesScript.ORDER.find(_hero)
 	if s == "nowe":
 		_edit.text = game.accounts._free_name()
 		_edit.visible = true
@@ -831,7 +1014,7 @@ func open_screen(s: String) -> void:
 func back() -> bool:
 	if screen == "":
 		return false
-	open_screen({"nowe": "konta" if not game.accounts.list.is_empty() else "", "pytanie": _ask.get("back", "")}.get(screen, ""))
+	open_screen({"nowe": "konta" if not game.accounts.list.is_empty() else "", "pytanie": _ask.get("back", ""), "postac": "nowe" if _new_name != "" else ""}.get(screen, ""))
 	return true
 
 
@@ -853,6 +1036,16 @@ func _end() -> void:
 func key(k: int) -> void:
 	if _clicks.is_empty():
 		return
+	if game.state == "dialog" and k >= KEY_1 and k <= KEY_9:
+		game.dialog_pick(k - KEY_1)
+		return
+	if screen == "postac" and _sel < 10:                      # siatka 5 x 2
+		if k in [KEY_DOWN, KEY_S]:
+			_sel = _sel + 5 if _sel < 5 else 10
+			return
+		if k in [KEY_UP, KEY_W]:
+			_sel = maxi(_sel - 5, 0) if _sel >= 5 else _sel
+			return
 	match k:
 		KEY_DOWN, KEY_S, KEY_RIGHT, KEY_D, KEY_TAB:
 			_sel = (_sel + 1) % _clicks.size()
@@ -886,7 +1079,8 @@ func _line(d: Dictionary) -> String:
 	if d.is_empty():
 		return "brak zapisu"
 	var h: float = float(d.get("clock", 0.0)) * 24.0
-	return "%s, %s %02d:%02d   ·   %s zł, dług %s zł   ·   zlecenia: %d" % [game.CITY[game._region_of(d)][0], game.events.DAYS[int(d.get("day", 0)) % 7], int(h), int(fposmod(h, 1.0) * 60.0),
+	var hn: String = game.heroes.LIST[d["hero"]]["name"] + "   ·   " if game.heroes.LIST.has(d.get("hero", "")) else ""
+	return hn + "%s, %s %02d:%02d   ·   %s zł, dług %s zł   ·   zlecenia: %d" % [game.CITY[game._region_of(d)][0], game.events.DAYS[int(d.get("day", 0)) % 7], int(h), int(fposmod(h, 1.0) * 60.0),
 		fmt(d.get("cash", 0.0)), fmt(d.get("debt", 0.0)), (d.get("done", {}) as Dictionary).size()]
 
 
@@ -928,9 +1122,11 @@ func _screen(sz: Vector2) -> void:
 			_panel(r, "NOWE KONTO")
 			_edit.position = r.position + Vector2(24, 72)
 			_edit.size = Vector2(472, 46)
-			_t(_err if _err != "" else "Nowa gra od zera, z osobnym postępem i zapisami.", Vector2(c.x, r.position.y + 146), 16, Color("#ff9d8a") if _err != "" else PAPER, 1)
-			_button(Rect2(r.position.x + 24, r.end.y - 62, 230, 44), "Utwórz", "utworz", true)
+			_t(_err if _err != "" else "Nowa gra od zera. Za chwilę wybierzesz postać.", Vector2(c.x, r.position.y + 146), 16, Color("#ff9d8a") if _err != "" else PAPER, 1)
+			_button(Rect2(r.position.x + 24, r.end.y - 62, 230, 44), "Dalej: postać", "utworz", true)
 			_button(Rect2(r.end.x - 254, r.end.y - 62, 230, 44), "Anuluj", "cofnij")
+		"postac":
+			_pick(sz)
 		"zapisz", "wczytaj":
 			var slots: Array = acc.SLOTS if screen == "wczytaj" else acc.SLOTS.slice(1)
 			var h := 142.0 + slots.size() * 68.0
@@ -959,6 +1155,96 @@ func _screen(sz: Vector2) -> void:
 				_t(lines[i], Vector2(c.x, r.position.y + 40 + i * 26), 19, PAPER, 1)
 			_button(Rect2(c.x + 8, r.end.y - 60, 240, 44), "Nie", "cofnij")         # pierwsza, wiec Enter nie kasuje przez pomylke
 			_button(Rect2(c.x - 248, r.end.y - 60, 240, 44), _ask["yes"], "tak", false, true)
+
+
+## Wybor postaci: portrety po lewej, opis wskazanej po prawej.
+func _pick(sz: Vector2) -> void:
+	var H: Dictionary = game.HeroesScript.LIST
+	var O: Array = game.HeroesScript.ORDER
+	var r := Rect2(sz.x * 0.5 - 470, sz.y * 0.5 - 262, 940, 524)
+	_plate(r, Color(0.075, 0.085, 0.10, 0.97), 12, PAPER, 3)
+	_t("KIM JESTEŚ?", r.position + Vector2(18, 42), 32, PAPER, 0, FONT_D)
+	_t("Wybór jest na całą grę na tym koncie.", r.position + Vector2(190, 40), 15, Color(PAPER, 0.75))
+	var cw := 98.0
+	var chh := 122.0
+	for i in O.size():
+		var q := Rect2(r.position + Vector2(20 + (i % 5) * (cw + 9), 60 + (i / 5) * (chh + 28)), Vector2(cw, chh))
+		if _moved and q.has_point(_mouse):
+			_sel = i
+		if _sel == i:
+			_hero = O[i]
+		var on: bool = _hero == O[i]
+		_portrait(O[i], q, YELLOW if on else Color(H[O[i]]["col"]), 4 if on else 2, 1.0 if on else 0.82)
+		var nm: String = H[O[i]]["name"]
+		var fs := 13
+		while _w(nm, fs) > cw + 8 and fs > 9:
+			fs -= 1
+		_t(nm, Vector2(q.get_center().x, q.end.y + 17), fs, YELLOW if on else PAPER, 1)
+		_clicks.append([q, "postac:" + O[i]])
+	var L: Dictionary = H[_hero]
+	var x := r.position.x + 572.0
+	var w := r.end.x - 18.0 - x
+	_portrait(_hero, Rect2(x, r.position.y + 20, 132, 165), Color(L["col"]), 4)
+	var y := r.position.y + 38.0
+	for l in _wrap(L["name"].to_upper(), 25, w - 150.0):
+		_t(l, Vector2(x + 148, y + 6), 24, Color(L["col"]).lightened(0.25), 0, FONT_D)
+		y += 28.0
+	y += 4.0
+	for l in _wrap("„%s”" % L["tag"], 16, w - 150.0):
+		_t(l, Vector2(x + 148, y + 4), 16, PAPER)
+		y += 20.0
+	y = r.position.y + 212.0
+	for g in [["plus", "+", Color("#9be58a")], ["minus", "−", Color("#ff9d8a")]]:
+		for q in L[g[0]]:
+			_t(g[1], Vector2(x, y), 18, g[2], 0, FONT_D)
+			for l in _wrap(q, 15, w - 20.0):
+				_t(l, Vector2(x + 18, y), 15, PAPER)
+				y += 19.0
+			y += 2.0
+	var yy := r.position.y + 374.0
+	_t("DOMENA", Vector2(r.position.x + 20, yy), 16, YELLOW, 0, FONT_D)
+	for l in _wrap(L["dom"], 16, 525.0):
+		yy += 22.0
+		_t(l, Vector2(r.position.x + 20, yy), 16, PAPER)
+	_t("Okazję wykorzystasz, przytrzymując %s przy znaczniku." % ("OKAZJA" if game.touch else "G"), Vector2(r.position.x + 20, r.end.y - 22), 14, Color(PAPER, 0.7))
+	if _err != "":
+		_t(_err, Vector2(r.position.x + 20, r.end.y - 44), 15, Color("#ff9d8a"))
+	_button(Rect2(x, r.end.y - 58, w - 104, 42), "Gram tą postacią", "wybierz", true)
+	_button(Rect2(r.end.x - 110, r.end.y - 58, 92, 42), "Wróć", "cofnij")
+
+
+## Okno rozmowy: gra stoi, dopoki gracz nie wybierze.
+func _dialog(sz: Vector2) -> void:
+	var D: Dictionary = game.dlg
+	if D.is_empty():
+		return
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.04, 0.05, 0.5))
+	_begin()
+	var w := minf(600.0, sz.x - 40.0)
+	var lines := _wrap(D["text"], 18, w - 48.0)
+	var opts: Array = D["opts"]
+	var h := 92.0 + lines.size() * 24.0 + opts.size() * 46.0
+	var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.5 - h * 0.5 + 20.0, w, h)
+	_plate(r, Color(0.075, 0.085, 0.10, 0.97), 12, PAPER, 3)
+	_plate(Rect2(r.position + Vector2(12, 12), Vector2(w - 24, 42)), D["col"], 7)
+	_t(D["title"].to_upper(), r.position + Vector2(26, 43), 27, PAPER, 0, FONT_D, 4)
+	_t("%s zł" % fmt(game.cash), Vector2(r.end.x - 26, r.position.y + 41), 19, PAPER, 2, null, 4)
+	for i in lines.size():
+		_t(lines[i], r.position + Vector2(24, 82 + i * 24), 18, PAPER)
+	var y := r.position.y + 78.0 + lines.size() * 24.0
+	for i in opts.size():
+		var can: bool = opts[i].size() < 3 or opts[i][2]
+		var q := Rect2(r.position.x + 24, y, w - 48, 40)
+		if can:
+			_button(q, "%s" % opts[i][0], "dlg:%d" % i)
+		else:                                                  # niedostepne: widac, czego brakuje
+			_plate(q, Color(1, 1, 1, 0.05), 7)
+			_t("%s  ·  za mało gotówki" % opts[i][0], q.get_center() + Vector2(0, 6), 16, Color(PAPER, 0.45), 1)
+			_clicks.append([Rect2(q.position, Vector2.ZERO), "dlg:%d" % i])
+		if not game.touch:
+			_t(str(i + 1), q.position + Vector2(14, 27), 18, Color(YELLOW, 1.0 if can else 0.4), 0, FONT_D)
+		y += 46.0
+	_end()
 
 
 func _panel(r: Rect2, t: String, sub := "") -> void:
@@ -994,6 +1280,28 @@ func _do(a: String) -> void:
 	var arg := a.get_slice(":", 1) if a.contains(":") else ""
 	match a.get_slice(":", 0):
 		"graj":
+			if game.hero == "":                                    # konto sprzed wyboru postaci
+				_new_name = ""
+				open_screen("postac")
+				return
+			open_screen("")
+			game.start_game()
+		"dlg":
+			game.dialog_pick(int(arg))
+		"postac":
+			if _hero == arg and not _moved and not game.touch and _sel == game.HeroesScript.ORDER.find(arg) and Input.is_key_pressed(KEY_ENTER):
+				_do("wybierz")
+			_hero = arg
+			_sel = game.HeroesScript.ORDER.find(arg)
+		"wybierz":
+			if _new_name == "":
+				game.set_hero(_hero)
+			else:
+				var e: String = game.create_account(_new_name, _hero)
+				if e != "":
+					open_screen("nowe")
+					_err = e
+					return
 			open_screen("")
 			game.start_game()
 		"wroc_gra":
@@ -1013,16 +1321,14 @@ func _do(a: String) -> void:
 		"cofnij":
 			back()
 		"utworz":
-			var first: bool = acc.list.is_empty()
-			var e: String = game.create_account(_edit.text)
+			var e: String = acc.check(_edit.text)
 			if e != "":
 				_err = e
 				_edit.grab_focus()
 				_edit.edit()
 				return
-			open_screen("")
-			if first:
-				game.start_game()
+			_new_name = _edit.text
+			open_screen("postac")
 		"konto":
 			if arg != acc.current:
 				game.use_account(arg)
@@ -1071,41 +1377,69 @@ func _down(sz: Vector2) -> void:
 	_t(b, Vector2(c.x, c.y + 38), 18, INK if sor else PAPER, 1)
 
 
+## Asortyment otwartego sklepu: [id, nazwa, cena, opis, promocja].
 func _shop_items() -> Array:
-	var o := [["apteczka", "Oscypek regeneracyjny", 60, "Pełne zdrowie"], ["kamizelka", "Kamizelka odblaskowa", 200, "Pancerz 100"]]
-	for id in game.Weapons.ORDER:
-		var w: Dictionary = game.Weapons.LIST[id]
-		if w["cost"] > 0:
-			o.append([id, w["name"], w["cost"], "+%d" % w["box"]])
-	return o
+	var o := []
+	if game.shop_kind.begins_with("disc:"):
+		o = game.Shops.goods(game.shop_kind.substr(5), game.day)
+		if game.mod("lift", 0.0) > 0.0:
+			o.append(["podprowadz", "Podprowadź coś z półki", 0, "68% szans", false])
+		return o
+	if game.shop_kind == "bron":
+		for id in game.Weapons.ORDER:
+			var w: Dictionary = game.Weapons.LIST[id]
+			if w["cost"] > 0:
+				var own: bool = game.player.ammo.has(id)
+				o.append([id, w["name"], game.Weapons.price(id, own), ("amunicja +%d" if own else "nowa, +%d") % w["box"], false])
+		o.append(["kamizelka", "Kamizelka odblaskowa", 200, "Pancerz 100", false])
+		return o
+	return [["apteczka", "Oscypek regeneracyjny", 60, "Pełne zdrowie", false], ["kamizelka", "Kamizelka odblaskowa", 200, "Pancerz 100", false]]
 
 
 func _shop(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.04, 0.05, 0.6))
 	_clicks.clear()
 	var list := _shop_items()
-	var cols := 2
-	var cw := minf(400.0, (sz.x - 60.0) / 2.0)
+	var title := "JARMARK"
+	var sub := "Kto nie kupi, ten potarguje."
+	var col := Color("#b0508a")
+	var fg := PAPER
+	if game.shop_kind == "bron":
+		title = "U WUJKA STACHA"
+		sub = "Broń na każdą okazję. Ciocia nie wie."
+		col = Color("#c0392b")
+	elif game.shop_kind.begins_with("disc:"):
+		var C: Array = game.Shops.CHAINS[game.shop_kind.substr(5)]
+		title = C[0].to_upper()
+		sub = C[1]
+		col = Color(C[2])
+		fg = Color(C[3])
+	var cw := minf(420.0, (sz.x - 60.0) / 2.0)
 	var rows := int(ceil(list.size() / 2.0))
-	var h := rows * 40.0 + 92.0
+	var h := rows * 40.0 + 98.0
 	var r := Rect2(sz.x * 0.5 - cw - 16, maxf(8.0, sz.y * 0.5 - h * 0.5), cw * 2 + 32, h)
-	_plate(r, Color(0.12, 0.10, 0.12, 0.97), 12, Color("#b0508a"), 4)
-	_t("JARMARK", r.position + Vector2(22, 44), 34, PAPER, 0, FONT_D)
-	_t("W kieszeni: %s zł" % fmt(game.cash), Vector2(r.end.x - 22, r.position.y + 40), 19, YELLOW, 2)
+	_plate(r, Color(0.10, 0.10, 0.115, 0.97), 12, col, 4)
+	_plate(Rect2(r.position + Vector2(8, 8), Vector2(r.size.x - 16, 46)), col, 8)
+	_t(title, r.position + Vector2(22, 43), 32, fg, 0, FONT_D)
+	_t(sub, r.position + Vector2(38 + _w(title, 32, FONT_D), 40), 16, fg)
+	_t("%s zł" % fmt(game.cash), Vector2(r.end.x - 22, r.position.y + 41), 22, fg, 2, FONT_D)
+	var mp := get_viewport().get_mouse_position()
 	for i in list.size():
 		var it: Array = list[i]
-		var q := Rect2(r.position + Vector2(12 + (i % cols) * (cw + 8), 60 + (i / cols) * 40.0), Vector2(cw, 35))
+		var q := Rect2(r.position + Vector2(12 + (i % 2) * (cw + 8), 62 + (i / 2) * 40.0), Vector2(cw, 35))
 		var can: bool = game.cash >= it[2]
-		_plate(q, Color(1, 1, 1, 0.09 if can else 0.03), 6)
-		if i < 2:
-			draw_circle(q.position + Vector2(20, 17), 9, Color("#ff9a9a") if i == 0 else Color("#ff8a1f"))
-		else:
+		_plate(q, Color(1, 1, 1, 0.17 if can and q.has_point(mp) else 0.09 if can else 0.03), 6, Color(YELLOW, 0.7) if it[4] else Color(0, 0, 0, 0), 2)
+		if game.Weapons.LIST.has(it[0]):
 			_weapon_icon(it[0], q.position + Vector2(20, 17), 22.0)
-		var a := 1.0 if can else 0.45
-		_t(it[1], q.position + Vector2(42, 23), 16, Color(PAPER, a))
-		_t("%s   %s zł" % [it[3], fmt(it[2])], Vector2(q.end.x - 10, q.position.y + 23), 15, Color(YELLOW, a), 2)
+		else:
+			draw_circle(q.position + Vector2(20, 17), 9, {"kamizelka": Color("#ff8a1f"), "kamizelka_r": Color("#ff8a1f"), "piwo": Color("#f0c23a"), "malpka": Color("#e8e04a"), "wino": Color("#a02a4a"), "energetyk": Color("#5ad86a"), "kawa": Color("#8a5a3a"), "podprowadz": Color("#2f5a8a")}.get(it[0], Color("#ff9a9a")))
+			if i < 9:
+				_t(str(i + 1), q.position + Vector2(20, 22), 12, INK, 1, FONT_D)
+		var al := 1.0 if can else 0.45
+		_t(it[1], q.position + Vector2(42, 23), 16, Color(PAPER, al))
+		_t("%s%s   %s" % ["PROMOCJA  " if it[4] else "", it[3], fmt(it[2]) + " zł" if it[2] > 0 else ""], Vector2(q.end.x - 10, q.position.y + 23), 14, Color(YELLOW, al), 2)
 		_clicks.append([q, it[0]])
-	_t("Kliknij, żeby kupić. E albo Esc zamyka.", Vector2(sz.x * 0.5, r.end.y - 12), 14, Color(PAPER, 0.8), 1)
+	_t("Dotknij, żeby kupić. Dotknij obok, żeby wyjść." if game.touch else "Kliknij albo naciśnij cyfrę, żeby kupić. E albo Esc zamyka.", Vector2(sz.x * 0.5, r.end.y - 12), 14, Color(PAPER, 0.8), 1)
 	_clicks.append([Rect2(r.end.x - 60, r.end.y - 30, 60, 30), "zamknij"])
 
 
@@ -1118,7 +1452,7 @@ func shop_key(i: int) -> void:
 func click(p: Vector2) -> void:
 	for c in _clicks:
 		if (c[0] as Rect2).has_point(p):
-			if game.state == "menu" or game.state == "pause":
+			if game.state in ["menu", "pause", "dialog"]:
 				_do(c[1])
 			elif game.state == "shop":
 				if c[1] == "zamknij":
@@ -1184,10 +1518,17 @@ func _map(sz: Vector2) -> void:
 		_t(hot[1][0], hot[0] + Vector2(0, -12), 19, YELLOW, 1, null, 5)
 		_clicks.append([Rect2(mp - Vector2(26, 26), Vector2(52, 52)), hot[1]])
 	for sp in game.spots:
-		if sp["kind"] != "pks" and (map_mode == "map" or sp["kind"] == "dworzec") and (_zoom > 2.0 or sp["kind"] in ["board", "dworzec"]):
+		if sp["kind"] != "pks" and (map_mode == "map" or sp["kind"] == "dworzec") and (_zoom > 2.0 or sp["kind"] in ["board", "dworzec", "bron", "clinic", "urzad"]) and (sp["kind"] != "disc" or _zoom > 3.5):
 			var q: Vector2 = at.call(sp["pos"])
 			if r.has_point(q):
 				_spot_icon(q, sp, 5.0)
+	for w in game.roadlife.works:
+		_work_mark(at.call(w["A"]), at.call(w["B"]), at.call(w["mid"]), w["kind"], r, 7.0)
+	if _zoom > 1.5:
+		for c in game.roadlife.cams:
+			var q: Vector2 = at.call(c["pos"])
+			if r.has_point(q) and game.day > c["dead"] + 1:
+				_cam_icon(q, 4.5)
 	for e in game.events.today:
 		var q: Vector2 = at.call(e["pos"])
 		if r.has_point(q):
