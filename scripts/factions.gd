@@ -1,5 +1,5 @@
 extends RefCounted
-## Frakcje okolic Makowa. Wszystkie sa w calosci zmyslone: nie przedstawiaja zadnych prawdziwych partii,
+## Frakcje okolic Mąkowa. Wszystkie sa w calosci zmyslone: nie przedstawiaja zadnych prawdziwych partii,
 ## wyznan, firm ani osob. Kazda ma cel, wyglad, zachowanie, bron, woz i wrogow.
 ##
 ## beh: charge (szarza), ambush (zasadzka i zryw), calm (idzie spokojnie, nie ucieka, leczy swoich), night (silniejszy noca),
@@ -13,7 +13,7 @@ const LIST := {
 		"foes": ["widlaki", "kok"], "boss": "Kazik Rampa",
 		"say": ["Zjeżdżaj z rampy!", "To nie twoja paleta.", "Rozładunek!", "Bierz go z lewej!"]},
 	"widlaki": {
-		"name": "Widłaki", "short": "WIDŁAKI", "type": "gang", "col": "#5f8f3a", "hq": "Słoniawy", "turf": 120.0,
+		"name": "Widłaki", "short": "WIDŁAKI", "type": "gang", "col": "#5f8f3a", "hq": "Słaniawy", "turf": 120.0,
 		"goal": "Rozszerzyć pole buraków aż po Rynek i dalej.",
 		"trait": "Szarżują z widłami, jeżdżą traktorami, asfaltu nie uznają.", "beh": "charge", "hp": 80, "spd": 2.7, "guns": ["widly", "widly", "kiszonka"], "car": 9, "paint": "#3f7a35",
 		"foes": ["ferajna", "krasnale"], "boss": "Sołtys Bezkresny",
@@ -25,13 +25,13 @@ const LIST := {
 		"foes": ["zakon", "pss"], "boss": "Mistrz Ser",
 		"say": ["Niech ci się przyrumieni.", "Ser spłynie na wszystkich.", "Bagietka jest drogą.", "Podwójny ser, bracie."]},
 	"zakon": {
-		"name": "Zakon Wysokiego Napięcia", "short": "ZAKON", "type": "sekta", "col": "#3f8fd9", "hq": "Osiedle Grzanka", "turf": 90.0,
+		"name": "Zakon Wysokiego Napięcia", "short": "ZAKON", "type": "sekta", "col": "#3f8fd9", "hq": "Osiedle Grzunka", "turf": 90.0,
 		"goal": "Podłączyć całe miasto pod jeden transformator i posłuchać, co powie.",
 		"trait": "Rażą prądem. Nocą są szybsi i mocniejsi.", "beh": "night", "hp": 55, "spd": 2.4, "guns": ["trafo"], "car": 2, "paint": "#24507a",
 		"foes": ["bractwo", "krasnale"], "boss": "Wielki Bezpiecznik",
 		"say": ["Bzzzt.", "Czujesz fazę?", "Zero jest złudzeniem.", "Uziemić go!"]},
 	"pss": {
-		"name": "Partia Świętego Spokoju", "short": "PŚS", "type": "partia (fikcyjna)", "col": "#8a93a0", "hq": "Osiedle Ciechanowska", "turf": 70.0,
+		"name": "Partia Świętego Spokoju", "short": "PŚS", "type": "partia (fikcyjna)", "col": "#8a93a0", "hq": "Osiedle Piechanowska", "turf": 70.0,
 		"goal": "Cisza nocna przez całą dobę. Zakaz kosiarek, trąbienia i pytań.",
 		"trait": "Trzymają dystans i uciszają megafonami. Hałas w ich rewirze psuje stosunki.", "beh": "kite", "hp": 50, "spd": 2.3, "guns": ["megafon"], "car": 1, "paint": "#8a93a0",
 		"foes": ["rrr", "bractwo"], "boss": "Prezes Szeptun",
@@ -49,7 +49,7 @@ const LIST := {
 		"foes": ["rrr", "ferajna"], "boss": "Kaloszowa Halina",
 		"say": ["Nie wdepnij!", "Ta kałuża ma imię!", "Asfalt precz!", "Chlup i po tobie."]},
 	"krasnale": {
-		"name": "Krasnale Wyzwolone", "short": "KRASNALE", "type": "ugrupowanie", "col": "#cf2f3a", "hq": "Jankowo", "turf": 110.0,
+		"name": "Krasnale Wyzwolone", "short": "KRASNALE", "type": "ugrupowanie", "col": "#cf2f3a", "hq": "Lankowo", "turf": 110.0,
 		"goal": "Koniec stania w ogródkach. Zwrot zaległych pensji od 1987 roku.",
 		"trait": "Małe, szybkie i jest ich dużo. Kradną gotówkę i znikają.", "beh": "thief", "hp": 28, "spd": 3.6, "guns": ["piesci"], "car": 0, "paint": "#cf2f3a",
 		"foes": ["widlaki", "zakon"], "boss": "Gipsowy Edek",
@@ -62,10 +62,10 @@ const LIST := {
 		"say": ["To już trzecie wezwanie…", "Odsetki same się nie spłacą.", "Prosimy o wpłatę!", "Pan pozwoli z nami."]},
 	"lokalsi": {
 		"name": "Lokalsi", "short": "LOKALSI", "type": "mieszkańcy", "col": "#4a78b8", "hq": "", "turf": 0.0,
-		"goal": "Mieć święty spokój od gościa z Makowa.",
+		"goal": "Mieć święty spokój od gościa z Mąkowa.",
 		"trait": "Normalni ludzie, dopóki nie przekroczysz granicy wstydu.", "beh": "charge", "hp": 50, "spd": 2.6, "guns": ["piesci"], "car": 2, "paint": "#3a4a6a",
 		"foes": [], "boss": "Wujek Grażyny",
-		"say": ["To ten z Makowa!", "Wracaj do siebie!", "Oddawaj!", "Pamiętam cię, kolego!"]},
+		"say": ["To ten z Mąkowa!", "Wracaj do siebie!", "Oddawaj!", "Pamiętam cię, kolego!"]},
 }
 ## Kto ma swoje delegatury w innych miastach.
 const AWAY := {"pultusk": ["bractwo", "kok"], "przasnysz": ["widlaki", "pss"], "ciechanow": ["zakon", "rrr"], "rozan": ["krasnale", "kok"],

@@ -1,7 +1,7 @@
 # Szara Strefa
 
-Gra akcji z widokiem z góry, w pełni oryginalna, osadzona w prawdziwym Makowie Mazowieckim, całym powiecie makowskim i siedmiu
-pobliskich miastach. Masz 1000 zł długu, który rośnie powoli i bez końca, sześć dych w kieszeni i osiem skłóconych frakcji, z których każda ma dla ciebie robotę.
+Gra akcji z widokiem z góry, w pełni oryginalna, osadzona w zmyślonym Mąkowie Mazowieckim, całym powiecie mąkowskim i siedmiu
+pobliskich miastach. Układ ulic pochodzi z OpenStreetMap, a nazwy miejscowości są zmienione o jedną literę. Masz 1000 zł długu, który rośnie powoli i bez końca, sześć dych w kieszeni i osiem skłóconych frakcji, z których każda ma dla ciebie robotę.
 Silnik: Godot 4.4 (GDScript, renderer Compatibility). Windows, Linux, Android, przeglądarka.
 
 ## Uruchomienie i sterowanie
@@ -23,8 +23,8 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 
 ## Co jest w grze
 
-- **Osiem prawdziwych map** z OpenStreetMap: Maków z powiatem makowskim (338 miejscowości, 1394 km dróg, 32 tys. budynków) oraz
-  Pułtusk, Przasnysz, Ciechanów, Różan, Ostrołęka, Mława i Serock, każde z terenem w promieniu 10 km.
+- **Osiem map** zbudowanych na danych OpenStreetMap: Mąków z powiatem mąkowskim (338 miejscowości, 1394 km dróg, 32 tys. budynków) oraz
+  Bułtusk, Krzasnysz, Piechanów, Rużan, Ustrołęka, Bława i Sorock, każde z terenem w promieniu 10 km.
 - **Granice gmin**: tablice przy drogach, komunikat o innym obszarze administracyjnym i nazwa gminy pod minimapą.
   Straż Gminna zawraca na granicy swojej gminy, policja nie.
 - **Autobus PKS** z dworca na dworzec to jedyna droga do innych miast. Jedzie prawdziwym przebiegiem drogi przez uproszczony teren (E pomija).
@@ -39,7 +39,7 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 - **Sklepy**: na start tylko pięści i kamienie, resztę sprzedaje sklep z bronią (B). Dyskonty stoją w miejscach prawdziwych sklepów, pod zmyślonymi
   nazwami (Ropucha, Stonka, Zaury, Żonkil…), z godzinami otwarcia, niedzielą niehandlową i promocją dnia.
 - **Przychodnia** leczy za spore pieniądze, a po leczeniu przez półtorej minuty chodzi się wolniej.
-- **Na gościnnych występach**: osiem wyjazdów, podczas których nasz bohater przynosi wstyd w cudzych miastach (tablica przy dworcu w Makowie).
+- **Na gościnnych występach**: osiem wyjazdów, podczas których nasz bohater przynosi wstyd w cudzych miastach (tablica przy dworcu w Mąkowie).
 - **Latarnie** co ok. 35 m wzdłuż ulic w zabudowie, sodowe albo LED, naprawdę oświetlają jezdnię i ludzi.
 - **Skala**: 1 kafel = 4,32 m, człowiek ma 1,75 m,
   auta mają realne długości, a droga krajowa ok. 8,6 m jezdni. Kolizje budynków idą dokładnie po obrysach z OSM.
@@ -61,6 +61,7 @@ Wszystkie obszary buduje workflow GitHub → Actions → „Mapy świata gry (Op
 wycina obszary (`osmium`), uruchamia `tools/build_world.py` i zapisuje wynik w `data/regions/` oraz `data/routes.json`.
 Ulice, obrysy budynków, wody, lasy, granice gmin, sklepy, szkoły, boiska i przystanki są dokładnie takie, jak w OSM. Tam, gdzie OSM nie podaje
 latarni albo liczby pięter, gra dobiera je sama.
+Nazwy miejscowości, gmin i powiatów zmienia przy zapisie `tools/nazwy.py`: każda różni się od oryginału jedną literą, a ulice od nazw miast idą za nimi.
 
 ## Grafika
 

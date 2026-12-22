@@ -28,6 +28,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import nazwy  # noqa: E402
 import osm_to_grid as og  # noqa: E402
 
 MPT = 4.32
@@ -470,7 +471,7 @@ def write_region(cid, meta, pk, cov, blds, ND, ways, G, lamps, trees, cross):
     sec["wk"] = put(bytes(w[0] for w in ways)); sec["ww"] = put(bytes(int(round(w[1] * 100)) for w in ways)); sec["wf"] = put(bytes((1 if w[5] else 0) | (2 if w[2] else 0) for w in ways)); sec["wn"] = put(np.array([w[3] for w in ways], np.int32).tobytes())
     sec["wv"] = put(bytes(min(200, w[6]) for w in ways))
     sec["gm"] = put(G.tobytes())
-    meta["sec"] = sec; hd = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode()
+    meta["sec"] = sec; nazwy.rename(meta); hd = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode()
     out = os.path.join(REPO, "data/regions"); os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, cid + ".bin"), "wb") as fh:
         fh.write(b"SZR2" + struct.pack("<I", len(hd)) + hd + body)
@@ -546,6 +547,8 @@ def routes(path):
                 if rr and rr != last:
                     refs.append([rr, int(cum[k])]); last = rr
             out[x + "-" + y] = dict(km=round(cum[-1] / 1000, 1), p=[int(v) for z in sp for v in z], l=side[0], r=side[1], v=sorted(vil, key=lambda q: q[1]), ref=refs); print(x, y, round(cum[-1] / 1000, 1), len(sp), [q[0] for q in refs][:6])
+    for q in out.values():
+        q["v"] = [[nazwy.place(v[0])] + v[1:] for v in q["v"]]
     json.dump(out, open(os.path.join(REPO, "data/routes.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 
 

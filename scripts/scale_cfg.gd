@@ -1,6 +1,6 @@
 ## Skala realiów gry: jedno miejsce na wszystkie pokrętła.
 ##
-## Jednostka w grze to KAFEL, nie metr. Siatka Makowa (data/makow_grid.png) jest zbudowana z OpenStreetMap,
+## Jednostka w grze to KAFEL, nie metr. Siatka Mąkowa (data/makow_grid.png) jest zbudowana z OpenStreetMap,
 ## a tools/osm_to_grid.py zmierzył jej skalę: 1 kafel = ok. 4,32 m (ulica osiedlowa ma 2 kafle, czyli ok. 8,6 m
 ## z poboczami). Wszystkie rozmiary poniżej są więc liczone z metrów przez METRES_PER_TILE.
 ##

@@ -234,7 +234,7 @@ func _traffic() -> void:
 
 func _chase() -> void:
 	_clear()
-	var p: Vector2 = g.world.on_road(g.world.place_pos("Osiedle Ciechanowska"))
+	var p: Vector2 = g.world.on_road(g.world.place_pos("Osiedle Piechanowska"))
 	_tp(p)
 	var v = g.spawn_vehicle(2, p, 0.0, "parked")
 	g.enter_vehicle(v)
@@ -259,7 +259,7 @@ func _chase() -> void:
 	# przejazd: gaz do dechy po prostej, auto sie rozpedza
 	_clear()
 	g.heat = 0.0
-	var q: Vector2 = g.world.on_road(g.world.place_pos("Ciemniewo") + Vector2(0, 150))
+	var q: Vector2 = g.world.on_road(g.world.place_pos("Siemniewo") + Vector2(0, 150))
 	_tp(q)
 	var r: Dictionary = g.world.roads.nearest(q, 20.0)
 	v = g.spawn_vehicle(2, r["p"], (r["dir"] as Vector2).angle(), "parked")
@@ -339,13 +339,13 @@ func _limits() -> void:
 func _borders() -> void:
 	_clear()
 	var a: Vector2 = g.world.place_pos("Rynek")
-	var rt: PackedVector2Array = g.world.roads.route(a, g.world.place_pos("Karniewo"))
+	var rt: PackedVector2Array = g.world.roads.route(a, g.world.place_pos("Tarniewo"))
 	var q := a
 	for p in rt:
 		if g.world.gmina_at(p) != g.world.gmina_at(a):
 			q = p
 			break
-	_check(q != a and g.world.gminas[g.world.gmina_at(q)][1] == "makowski", "granica gminy na drodze do Karniewa: " + g.world.gminas[g.world.gmina_at(q)][0])
+	_check(q != a and g.world.gminas[g.world.gmina_at(q)][1] == "mąkowski", "granica gminy na drodze do Tarniewa: " + g.world.gminas[g.world.gmina_at(q)][0])
 	_tp(a)
 	g._update(DT)
 	g.heat = 10.0
@@ -770,7 +770,7 @@ func _heroes() -> void:
 	g.hero = "kukiryniarz"
 	H.clear()
 	g.heat = 0.0
-	var rr: Dictionary = g.world.roads.nearest(g.world.place_pos("Ciemniewo") + Vector2(0, 150), 60.0)
+	var rr: Dictionary = g.world.roads.nearest(g.world.place_pos("Siemniewo") + Vector2(0, 150), 60.0)
 	_tp(rr["p"])
 	g.player.facing = rr["dir"]
 	H.press()

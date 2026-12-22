@@ -33,9 +33,9 @@ const DAY_LEN := 1440.0                # sekund na dobe: minuta w grze to sekund
 const DEBT_START := 1000.0
 const INTEREST := 0.002                # odsetki na minute; dlug rosnie bez konca, ale nigdy nie konczy gry
 ## Miasta: nazwa, dopelniacz, miejscownik
-const CITY := {"makow": ["Maków Mazowiecki", "Makowa", "Makowie"], "pultusk": ["Pułtusk", "Pułtuska", "Pułtusku"], "przasnysz": ["Przasnysz", "Przasnysza", "Przasnyszu"],
-	"ciechanow": ["Ciechanów", "Ciechanowa", "Ciechanowie"], "rozan": ["Różan", "Różana", "Różanie"], "ostroleka": ["Ostrołęka", "Ostrołęki", "Ostrołęce"],
-	"mlawa": ["Mława", "Mławy", "Mławie"], "serock": ["Serock", "Serocka", "Serocku"]}
+const CITY := {"makow": ["Mąków Mazowiecki", "Mąkowa", "Mąkowie"], "pultusk": ["Bułtusk", "Bułtuska", "Bułtusku"], "przasnysz": ["Krzasnysz", "Krzasnysza", "Krzasnyszu"],
+	"ciechanow": ["Piechanów", "Piechanowa", "Piechanowie"], "rozan": ["Rużan", "Rużana", "Rużanie"], "ostroleka": ["Ustrołęka", "Ustrołęki", "Ustrołęce"],
+	"mlawa": ["Bława", "Bławy", "Bławie"], "serock": ["Sorock", "Sorocka", "Sorocku"]}
 const HEAT_STEPS := [6.0, 22.0, 42.0, 64.0, 86.0]
 const CAR_WEIGHTS := [10, 20, 20, 15, 12, 8, 7, 5, 4, 0]
 const GARAGE_COST := 250
@@ -309,7 +309,7 @@ func _place_spots() -> void:
 		_spot(world.roadside(world.place_pos("Jarmark"), 0.9), "shop", "", "Jarmark: apteczki i różności", Color("#b0508a"))
 		_spot(world.roadside(c + Vector2(14, -10), 0.8), "shop", "", "Budka z różnościami", Color("#b0508a"))
 		_spot(world.roadside(world.place_pos("Osiedle Królów Polskich"), 0.4), "garage", "", "Garaże na osiedlu", Color("#3f7fd0"))
-		for v in ["Jankowo", "Karniewo", "Stary Szelków", "Czerwonka Włościańska", "Pomaski Wielkie", "Szlasy-Łozino", "Krasnosielc", "Sypniewo", "Rzewnie", "Młynarze", "Płoniawy-Bramura"]:
+		for v in ["Lankowo", "Tarniewo", "Stary Szalków", "Czerwunka Włościańska", "Komaski Wielkie", "Szlosy-Łozino", "Krasnusielc", "Typniewo", "Rzawnie", "Młynurze", "Płaniawy-Bramura"]:
 			_spot(world.roadside(world.place_pos(v) + Vector2(7, 3), 0.4), "garage", "", "Warsztat, " + v, Color("#3f7fd0"))
 	else:
 		# delegatury frakcji: dwa rozne konce miasta
@@ -614,7 +614,7 @@ func ped_line() -> String:
 	if world.region != "makow":
 		o = ["Nie jest pan stąd, co?", "Dworzec? Prosto i w lewo.", "U nas w %s spokój." % CITY[world.region][2]]
 		if wstyd_level() >= 2:
-			o = ["To ten z Makowa!", "Chowaj rower!", "Pan już tu śpiewał, prawda?", "Zamykamy drogerię!"]
+			o = ["To ten z Mąkowa!", "Chowaj rower!", "Pan już tu śpiewał, prawda?", "Zamykamy drogerię!"]
 	else:
 		o = ["Pani, a w %s podobno taniej." % CITY.values()[1 + rng.randi() % 7][2], "PKS odjechał mi sprzed nosa."]
 	var e: Dictionary = events.running()
@@ -1113,7 +1113,7 @@ func _director(initial := false) -> void:
 		if q != Vector2.INF:
 			var a = spawn_actor("lokalsi", q)
 			a.angry = 25.0
-			a.speak("To ten z Makowa!", 3.0)
+			a.speak("To ten z Mąkowa!", 3.0)
 	# sprzatanie daleko od gracza
 	for a in actors.duplicate():
 		var d: float = a.pos.distance_to(pp)
@@ -2060,7 +2060,7 @@ func on_mission_won(m: Dictionary) -> void:
 	if m["fac"] != "":
 		add_rep(m["fac"], [0, 16, 20, 26][clampi(m["tier"], 0, 3)] if not m.get("again", false) else 7)
 	if m["id"] == "fin":
-		hud.headline("Teczka zamknięta", "Naczelnik Odsetka przeszedł na emeryturę. Maków może spać, przynajmniej do poniedziałku. Dziękujemy za grę! Możesz dalej jeździć.")
+		hud.headline("Teczka zamknięta", "Naczelnik Odsetka przeszedł na emeryturę. Mąków może spać, przynajmniej do poniedziałku. Dziękujemy za grę! Możesz dalej jeździć.")
 	else:
 		hud.headline("Zlecenie wykonane", "„%s”  ·  +%s zł%s" % [m["title"], hud.fmt(m["pay"]), "  ·  szacun u: " + Factions.LIST[m["fac"]]["name"] if m["fac"] != "" else ""])
 	sfx.play("win")
@@ -2989,7 +2989,7 @@ func _run_demo() -> void:
 			accounts.open("")
 			for a in accounts.list.duplicate():
 				accounts.remove(a["id"])
-			for q in [["Zenek", "mlawa", 812.0, 1034.0, 9], ["Halina", "makow", 60.0, 1000.0, 0], ["Kuzyn z Karniewa", "serock", 15420.0, 0.0, 27]]:
+			for q in [["Zenek", "mlawa", 812.0, 1034.0, 9], ["Halina", "makow", 60.0, 1000.0, 0], ["Kuzyn z Tarniewa", "serock", 15420.0, 0.0, 27]]:
 				accounts.create(q[0])
 				var d := _snapshot()
 				d.merge({"region": q[1], "cash": q[2], "debt": q[3], "played": 760.0 * (q[4] + 1), "day": 4 + q[4]}, true)

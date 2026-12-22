@@ -1501,8 +1501,8 @@ func _map(sz: Vector2) -> void:
 	for g in game.world.gminas:
 		if g is Array:
 			seats[g[0]] = true
-	seats["Czerwonka Włościańska"] = true
-	seats["Stary Szelków"] = true
+	seats["Czerwunka Włościańska"] = true
+	seats["Stary Szalków"] = true
 	for p in game.world.places:
 		var q: Vector2 = at.call(p[1])
 		if not r.grow(-4).has_point(q):

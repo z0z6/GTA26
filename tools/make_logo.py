@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Logo Szarej Strefy: oryginalny rysunek wektorowy (SVG). Motywy: czerwona tarcza, blondyn z profilu, czarny kapelusz, ulice Makowa.
+"""Logo Szarej Strefy: oryginalny rysunek wektorowy (SVG). Motywy: czerwona tarcza, blondyn z profilu, czarny kapelusz, ulice Mąkowa.
 Uzycie: python3 make_logo.py KATALOG_REPO KATALOG_WYJSCIOWY"""
 import json, math, os, random, subprocess, sys
 from fontTools.ttLib import TTFont
@@ -94,22 +94,22 @@ def plate():
         x, y = rnd.uniform(130, 1470), rnd.uniform(1090, 1310); a = rnd.uniform(0, 6.3); p = [(x, y)]
         for _ in range(rnd.randint(4, 8)): a += rnd.gauss(0, .7); x += 20 * math.cos(a); y += 20 * math.sin(a); p.append((x, y))
         cr.append("M" + "L".join(f"{a:.0f},{b:.0f}" for a, b in p))
-    sub, _ = text("MAKÓW MAZOWIECKI", 800, 1428, 56, 9)
+    sub, _ = text("MĄKÓW MAZOWIECKI", 800, 1428, 56, 9)
     return f'''<path d="{pl(16, 14, 18)}" fill="#000" opacity=".35"/><path d="{pl(16)}" fill="{INK}"/><path d="{pl(4)}" fill="{YEL}"/><path d="{pl(-8)}" fill="{INK}"/><path d="{pl(-14)}" fill="#33373d"/>
 <clipPath id="pl"><path d="{pl(-14)}"/></clipPath><g clip-path="url(#pl)">{"".join(f'<circle cx="{rnd.uniform(40,1570):.0f}" cy="{rnd.uniform(1060,1360):.0f}" r="{rnd.uniform(1,2.6):.1f}" fill="{rnd.choice(["#4a4f57","#24272b","#5a606a"])}"/>' for _ in range(900))}</g>
 <path d="{t}" transform="translate(9 11)" fill="{INK}" stroke="{INK}" stroke-width="20" stroke-linejoin="round"/><path d="{t}" fill="{INK}" stroke="{INK}" stroke-width="15" stroke-linejoin="round"/><path d="{t}" fill="{CREAM}"/>
 <clipPath id="tx"><path d="{t}"/></clipPath><g clip-path="url(#tx)"><path d="M0,1222 H1600 V1400 H0 Z" fill="#cfc4ab"/>{halftone("t", "#cfc4ab", 14, .2, 6.6, 60, 1160, 1545, 1226, lambda x, y: (y - 1160) / 62)}<path d="{' '.join(cr)}" fill="none" stroke="#6d675b" stroke-width="4" stroke-linejoin="round"/></g>
-<rect x="488" y="1368" width="624" height="84" rx="16" fill="{INK}"/><rect x="496" y="1376" width="608" height="68" rx="11" fill="#fff"/><rect x="502" y="1382" width="596" height="56" rx="8" fill="{GREEN}"/><path d="{text("MAKÓW MAZOWIECKI", 800, 1431, 46, 7)[0]}" fill="#fff"/>'''
+<rect x="488" y="1368" width="624" height="84" rx="16" fill="{INK}"/><rect x="496" y="1376" width="608" height="68" rx="11" fill="#fff"/><rect x="502" y="1382" width="596" height="56" rx="8" fill="{GREEN}"/><path d="{text("MĄKÓW MAZOWIECKI", 800, 1431, 46, 7)[0]}" fill="#fff"/>'''
 
 def svg(body, vb="0 0 1600 1600", extra=""):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}">{defs()}{extra}{body}</svg>'
 os.makedirs(OUT, exist_ok=True)
 def horizontal():
-    t, w = text("SZARA STREFA", 1010, 800, 420, 9, anchor="start", skew=.09); b, bw = text("MAKÓW MAZOWIECKI", 0, 0, 74, 12)
+    t, w = text("SZARA STREFA", 1010, 800, 420, 9, anchor="start", skew=.09); b, bw = text("MĄKÓW MAZOWIECKI", 0, 0, 74, 12)
     x = 1010 + w / 2
     return f'''<g transform="translate(-300 60) scale(.92)">{badge(14)}</g><path d="{t}" transform="translate(12 15)" fill="{INK}" stroke="{INK}" stroke-width="26" stroke-linejoin="round"/><path d="{t}" fill="{INK}" stroke="{INK}" stroke-width="22" stroke-linejoin="round"/><path d="{t}" fill="{CREAM}"/>
 <clipPath id="th"><path d="{t}"/></clipPath><g clip-path="url(#th)"><path d="M1000,655 H3400 V820 H1000 Z" fill="#cfc4ab"/>{halftone("t", "#cfc4ab", 20, .2, 9.6, 1000, 560, 1040 + w + 60, 660, lambda x, y: (y - 560) / 90)}</g>
-<rect x="{x-bw/2-46:.0f}" y="876" width="{bw+92:.0f}" height="128" rx="24" fill="{INK}"/><rect x="{x-bw/2-35:.0f}" y="887" width="{bw+70:.0f}" height="106" rx="16" fill="#fff"/><rect x="{x-bw/2-27:.0f}" y="895" width="{bw+54:.0f}" height="90" rx="11" fill="{GREEN}"/><path d="{text("MAKÓW MAZOWIECKI", x, 972, 74, 12)[0]}" fill="#fff"/>''', w
+<rect x="{x-bw/2-46:.0f}" y="876" width="{bw+92:.0f}" height="128" rx="24" fill="{INK}"/><rect x="{x-bw/2-35:.0f}" y="887" width="{bw+70:.0f}" height="106" rx="16" fill="#fff"/><rect x="{x-bw/2-27:.0f}" y="895" width="{bw+54:.0f}" height="90" rx="11" fill="{GREEN}"/><path d="{text("MĄKÓW MAZOWIECKI", x, 972, 74, 12)[0]}" fill="#fff"/>''', w
 
 def mono(c, light=False):
     """Jeden kolor: pieczatka, haft, znak wodny."""

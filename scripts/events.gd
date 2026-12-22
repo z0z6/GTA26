@@ -15,13 +15,13 @@ const WEEK := [
 	[["festyn", 13.0, 21.0, ""]],
 ]
 const NAMES := {"jarmark": "Jarmark", "festyn": "Festyn", "wiec": "Wiec", "mecz": "Mecz"}
-const CLUBS := {"makow": "Kałuża Maków", "pultusk": "Długi Rynek Pułtusk", "przasnysz": "Zegar Przasnysz", "ciechanow": "Baszta Ciechanów", "rozan": "Fort Różan",
-	"ostroleka": "Kurpik Ostrołęka", "mlawa": "Szabla Mława", "serock": "Fala Serock"}
+const CLUBS := {"makow": "Kałuża Mąków", "pultusk": "Długi Rynek Bułtusk", "przasnysz": "Zegar Krzasnysz", "ciechanow": "Baszta Piechanów", "rozan": "Fort Rużan",
+	"ostroleka": "Kurpik Ustrołęka", "mlawa": "Szabla Bława", "serock": "Fala Sorock"}
 const SPEECH := {
 	"pss": ["Obywatele… ciszej, obywatele…", "Zakażemy kosiarek przed dziewiątą. I po dziewiątej!", "Każdy klakson to krzywda!", "Oklaski prosimy w rękawiczkach.", "Cisza nocna, cisza dzienna, cisza bezterminowa!"],
-	"rrr": ["Kto jedzie prosto, ten nie skręci w przyszłość!", "Rondo w każdej wsi! Dwa w Karniewie!", "Skrzyżowanie to przeżytek!", "Pytają mnie: po co? Odpowiadam: dookoła!", "Pierwszeństwo dla tych, co już są w środku!"],
+	"rrr": ["Kto jedzie prosto, ten nie skręci w przyszłość!", "Rondo w każdej wsi! Dwa w Tarniewie!", "Skrzyżowanie to przeżytek!", "Pytają mnie: po co? Odpowiadam: dookoła!", "Pierwszeństwo dla tych, co już są w środku!"],
 	"tlum": ["Brawo!", "A chodnik kiedy?", "Dziura na Polnej!", "Hańba!", "Kiełbasa będzie?", "Głośniej!", "Ciszej!"],
-	"festyn": ["Jeszcze jeden!", "Kto zgubił dziecko?", "Loteria, każdy los wygrywa!", "Watę cukrową poproszę!", "Zespół z Ciechanowa podobno."],
+	"festyn": ["Jeszcze jeden!", "Kto zgubił dziecko?", "Loteria, każdy los wygrywa!", "Watę cukrową poproszę!", "Zespół z Piechanowa podobno."],
 	"jarmark": ["Skarpety! Pięć par, dycha!", "Jajka od szczęśliwej kury!", "Pani zobaczy, prawie oryginał!", "Ogórki, małosolne!", "Czego pan szuka?"],
 	"mecz": ["Sędzia kalosz!", "Podaj!", "Jeeest!", "Spalony był!", "Do przodu!"]}
 

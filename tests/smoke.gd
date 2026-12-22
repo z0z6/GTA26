@@ -26,10 +26,10 @@ func _initialize() -> void:
 	_check(absf(float(world.meta["mpt"]) - Cfg.METRES_PER_TILE) < 0.02, "skala siatki zgodna z gra (%.3f m/kafel)" % world.meta["mpt"])
 	_check(world.building_count() > 5000, "budynki (%d)" % world.building_count())
 	_check(world.places.size() >= 50, "miejscowosci (%d)" % world.places.size())
-	# odleglosci sprawdzone ze wspolrzednymi: Rynek - Zalew ok. 0,5 km, Karniewo ok. 8 km na zachod
+	# odleglosci sprawdzone ze wspolrzednymi: Rynek - Zalew ok. 0,5 km, Tarniewo ok. 8 km na zachod
 	var ry: Vector2 = world.place_pos("Rynek")
-	var ka: float = ry.distance_to(world.place_pos("Karniewo")) * Cfg.METRES_PER_TILE
-	_check(ka > 7000.0 and ka < 9000.0, "Karniewo lezy %.1f km od Rynku" % (ka / 1000.0))
+	var ka: float = ry.distance_to(world.place_pos("Tarniewo")) * Cfg.METRES_PER_TILE
+	_check(ka > 7000.0 and ka < 9000.0, "Tarniewo lezy %.1f km od Rynku" % (ka / 1000.0))
 	# siec drog
 	var roads = world.roads
 	var total := 0
@@ -45,7 +45,7 @@ func _initialize() -> void:
 				seen[o[0]] = true
 				st.append(o[0])
 	_check(seen.size() > total * 0.98, "siec drog jest spojna (%d z %d wezlow)" % [seen.size(), total])
-	for v in ["Karniewo", "Stary Szelków", "Szlasy-Łozino", "Czerwonka Włościańska", "Krasnosielc", "Sypniewo", "Młynarze", "Rzewnie", "Płoniawy-Bramura", "Dąbrówka", "Szwelice", "Chyliny"]:
+	for v in ["Tarniewo", "Stary Szalków", "Szlosy-Łozino", "Czerwunka Włościańska", "Krasnusielc", "Typniewo", "Młynurze", "Rzawnie", "Płaniawy-Bramura", "Mąbrówka", "Szwalice", "Chyminy"]:
 		var rt: PackedVector2Array = roads.route(ry, world.place_pos(v))
 		var L := 0.0
 		for i in range(1, rt.size()):
@@ -54,7 +54,7 @@ func _initialize() -> void:
 	var names := {}
 	for n in roads._names:
 		names[n] = true
-	for n in ["Przasnyska", "Adama Mickiewicza", "Warszawska", "Kolejowa"]:
+	for n in ["Krzasnyska", "Adama Mickiewicza", "Warszawska", "Kolejowa"]:
 		_check(names.has(n), "ulica " + n)
 	# kolizje i chunki
 	var s: Vector2 = world.find_start(Vector2i(ry))
@@ -130,9 +130,9 @@ func _regions(world) -> void:
 	_check(rt.size() == 28, "trasy autobusow miedzy wszystkimi parami miast (%d)" % rt.size())
 	var gm := {}
 	for g in world.gminas:
-		if g is Array and g[1] == "makowski":
+		if g is Array and g[1] == "mąkowski":
 			gm[g[0]] = true
-	_check(gm.size() == 10, "gminy powiatu makowskiego na mapie: %s" % ", ".join(gm.keys()))
+	_check(gm.size() == 10, "gminy powiatu mąkowskiego na mapie: %s" % ", ".join(gm.keys()))
 	for id in ids:
 		var t0 := Time.get_ticks_msec()
 		world.set_region(id)
