@@ -14,6 +14,7 @@ const Weapons := preload("res://scripts/weapons.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const SfxScript := preload("res://scripts/sfx.gd")
 const Models := preload("res://scripts/models.gd")
+const Cars := preload("res://scripts/cars.gd")
 const MeshBuilder := preload("res://scripts/mesh_builder.gd")
 const LightMapScript := preload("res://scripts/lightmap.gd")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
@@ -24,6 +25,8 @@ const BusRideScript := preload("res://scripts/bus_ride.gd")
 const AccountsScript := preload("res://scripts/accounts.gd")
 const RoadlifeScript := preload("res://scripts/roadlife.gd")
 const HeroesScript := preload("res://scripts/heroes.gd")
+const NotoriousScript := preload("res://scripts/notorious.gd")
+const PressScript := preload("res://scripts/press.gd")
 const Shops := preload("res://scripts/shops.gd")
 const EffectsScript := preload("res://scripts/effects.gd")
 const SHADOW_SHADER: Shader = preload("res://shaders/shadow.gdshader")
@@ -37,7 +40,6 @@ const CITY := {"makow": ["Mąków Mazowiecki", "Mąkowa", "Mąkowie"], "pultusk"
 	"ciechanow": ["Piechanów", "Piechanowa", "Piechanowie"], "rozan": ["Rużan", "Rużana", "Rużanie"], "ostroleka": ["Ustrołęka", "Ustrołęki", "Ustrołęce"],
 	"mlawa": ["Bława", "Bławy", "Bławie"], "serock": ["Sorock", "Sorocka", "Sorocku"]}
 const HEAT_STEPS := [6.0, 22.0, 42.0, 64.0, 86.0]
-const CAR_WEIGHTS := [10, 20, 20, 15, 12, 8, 7, 5, 4, 0]
 const GARAGE_COST := 250
 const PKS_COST := 15
 
@@ -57,6 +59,8 @@ var ride = null
 var routes := {}
 var roadlife
 var heroes
+var notorious
+var press
 var hero := ""                          # wybrana postac (heroes.gd), pusty napis = jeszcze nie wybrana
 var hs := {}                            # stan postaci: zapas towaru, murki, naladowanie, prawo jazdy...
 var points := 0                         # punkty karne
@@ -226,6 +230,12 @@ func _ready() -> void:
 	roadlife.setup(self)
 	heroes = HeroesScript.new()
 	heroes.game = self
+	notorious = NotoriousScript.new()
+	add_child(notorious)
+	notorious.setup(self)
+	press = PressScript.new()
+	add_child(press)
+	press.setup(self)
 	var start: Vector2 = world.find_start(Vector2i(world.place_pos("Rynek")))
 	player = PlayerScript.new()
 	add_child(player)
@@ -605,6 +615,7 @@ func add_wstyd(n: int) -> void:
 	wstyd = maxi(0, wstyd + n)
 	add_float("%+d wstydu" % n, player_pos(), Color("#ffb0d0") if n > 0 else Color("#9be58a"), 2.2)
 	if wstyd_level() > l0:
+		press.hint("wstyd", {"opinia": WSTYD[wstyd_level()]})
 		hud.message("Opinia w regionie: %s." % WSTYD[wstyd_level()])
 
 
@@ -622,6 +633,8 @@ func ped_line() -> String:
 		o.append("Idzie pan na %s?" % {"mecz": "mecz", "festyn": "festyn", "jarmark": "jarmark", "wiec": "wiec"}[e["kind"]])
 	if day % 7 == 6 and world.region == "makow":
 		o.append("Rosół się gotuje, a ja tu stoję.")
+	if notorious != null and notorious.on() and rng.randf() < 0.3:
+		o.append(["Widział pan? %s znowu w akcji.", "Byle nie trafić na: %s.", "%s? Szkoda słów."][rng.randi() % 3] % NotoriousScript.WHO.values()[rng.randi() % 10]["name"])
 	return o[rng.randi() % o.size()]
 
 
@@ -742,11 +755,13 @@ func try_bribe() -> void:
 	if rng.randf() < bribe_chance():
 		cash -= c
 		sfx.play("bribe")
+		press.hint("koperta")
 		calm_law()
 		a.speak(["Miłego dnia, obywatelu.", "Niczego nie widziałem.", "Zgubił pan kopertę. O, dziękuję."][rng.randi() % 3], 3.0)
 		hud.message("Koperta zmieniła właściciela: %d zł. Służby mają nagle inne pilne sprawy." % c)
 	else:
 		cash -= c * 0.5
+		press.hint("koperta_zla")
 		sfx.play("whistle")
 		a.speak("Próba przekupstwa? Do protokołu!", 3.0)
 		crime(18.0, player.pos)
@@ -774,6 +789,7 @@ func add_points(n: int) -> void:
 	points += n
 	if points >= 24 and not hs.get("nolic", false):
 		hs["nolic"] = true
+		press.hint("punkty")
 		hud.message("%d punkty karne: prawo jazdy zatrzymane. Odzyskasz je w urzędzie, jeśli masz cierpliwość." % points if points == 24 else "Punktów karnych: %d. Prawo jazdy zatrzymane, odzyskasz je w urzędzie, jeśli masz cierpliwość." % points)
 
 
@@ -795,6 +811,7 @@ func traffic_stop() -> void:
 func _breath(pm: float) -> void:
 	var c := int(clampf(160.0 + pm * 260.0, 160.0, 900.0) * mod("bribe", 1.0) / 10.0) * 10
 	if pm >= 0.2:
+		press.hint("promile", {"pm": str(pm).replace(".", ",")})
 		dialog({"title": "%s promila" % str(pm).replace(".", ","), "text": "„Alkomat poprosił o zakąskę. Auto zostaje, mandat 600 zł, a pan z nami.” Pasażer z zatrzymanego Mikrusa bije ci brawo.", "col": Color("#c8372d"), "opts": [
 			["Przyjmij mandat i idź pieszo", func():
 				debt += 600.0
@@ -835,9 +852,11 @@ func _stop_bribe(c: int, pm: float) -> void:
 	cash -= c
 	if rng.randf() < clampf(0.78 - pm * 0.10 + mod("bribe_p", 0.0), 0.2, 0.96):
 		sfx.play("bribe")
+		press.hint("koperta")
 		hud.message("„Papiery w porządku.” Żadnych papierów nie było. Koperta: %d zł." % c)
 	else:
 		sfx.play("whistle")
+		press.hint("koperta_zla")
 		hud.message("Trafiłeś na jedynego nieprzekupnego w powiecie. Koperta jest teraz dowodem.")
 		add_wstyd(1)
 		set_heat_min(2)
@@ -934,10 +953,10 @@ func add_float(t: String, p: Vector2, c: Color, ttl := 1.5) -> void:
 
 
 # ------------------------------------------------------------------ tworzenie
-func spawn_vehicle(body: int, p: Vector2, a: float, mode: String, f := ""):
+func spawn_vehicle(body: int, p: Vector2, a: float, mode: String, f := "", opt := {}):
 	var v = VehicleScript.new()
 	add_child(v)
-	v.setup(self, body, p, a, mode, f)
+	v.setup(self, body, p, a, mode, f, opt)
 	vehicles.append(v)
 	return v
 
@@ -1077,7 +1096,7 @@ func _director(initial := false) -> void:
 				chase += 1
 	var peds := 0
 	for a in actors:
-		if a.fac == "ped":
+		if a.fac == "ped" and a.star == "":
 			peds += 1
 	var dark := night_cur > 0.6
 	var hh := clock * 24.0
@@ -1131,18 +1150,6 @@ func _director(initial := false) -> void:
 			remove_vehicle(v)
 
 
-func _pick_body() -> int:
-	var tot := 0
-	for x in CAR_WEIGHTS:
-		tot += x
-	var r := rng.randi() % tot
-	for i in CAR_WEIGHTS.size():
-		r -= CAR_WEIGHTS[i]
-		if r < 0:
-			return i
-	return 1
-
-
 func _spawn_traffic(lo: float, hi: float) -> void:
 	for t in 12:
 		var p := player_pos() + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(lo, hi)
@@ -1158,17 +1165,25 @@ func _spawn_traffic(lo: float, hi: float) -> void:
 				break
 		if not ok:
 			continue
-		var body := _pick_body()
+		var far: bool = world.nearest_place(p)[1] > 90.0 and p.distance_to(world.center) > 420.0
+		var body := Cars.pick(rng, clock * 24.0, day % 7, far, rain)
 		if world.roads.kind(r["way"]) >= 3 and world.nearest_place(p)[1] < 200.0 and rng.randf() < 0.14:
-			body = 9
+			body = 37 if far and clock > 0.3 and clock < 0.85 and rng.randf() < 0.3 else 9
 		var f := ""
+		var opt := {}
 		for q in Factions.ORDER:
 			if hq.has(q) and rng.randf() < 0.05 and hq[q].distance_to(p) < 160.0:
 				f = q
 				body = Factions.LIST[q]["car"]
 				break
-		var v = spawn_vehicle(body, r["p"], 0.0, "traffic", f)
+		if f == "" and not far and rng.randf() < 0.05:
+			opt = notorious.rich_ride()
+			body = opt.get("body", body)
+		var v = spawn_vehicle(body, r["p"], 0.0, "traffic", f, opt)
 		v.start_traffic(r, rng.randf() < 0.5)
+		if v.star != "":
+			v.rush = 1.45
+		v.siren = body == 33 and rng.randf() < 0.35
 		return
 
 
@@ -1195,10 +1210,7 @@ func _spawn_parked(lo: float, hi: float) -> void:
 		if roadlife.in_works(q):
 			ok = false
 		if ok:
-			var body := _pick_body()
-			if body >= 7:
-				body = 1
-			spawn_vehicle(body, q, d.angle() + (PI if rng.randf() < 0.5 else 0.0), "parked")
+			spawn_vehicle(Cars.pick_parked(rng), q, d.angle() + (PI if rng.randf() < 0.5 else 0.0), "parked")
 			return
 
 
@@ -1343,12 +1355,15 @@ func bail_out(v) -> void:
 		disembark(v)
 	elif was == "traffic":
 		v.mode = "parked"
-		var a = spawn_actor("ped" if v.fac == "" else v.fac, _free_near(v.pos + v.perp() * 0.5, 0.6))
+		var a = spawn_actor("ped" if v.fac == "" else v.fac, _free_near(v.pos + v.perp() * 0.5, 0.6), notorious.opt(v.star))
+		v.star = ""
 		a.alarm(v.pos, 2.0)
 
 
 func on_vehicle_exploded(v) -> void:
 	stats["boom"] += 1
+	if v.pos.distance_to(player_pos()) < 25.0:
+		press.hint("wybuch", {}, v.pos)
 	crowd.alarm(v.pos, 16.0)
 	combat.blast(v.pos, 2.0, 70.0, null)
 	if v == pcar:
@@ -1379,6 +1394,7 @@ func _down(kind: String) -> void:
 	if state != "play":
 		return
 	state = "down"
+	press.hint(kind)
 	down_kind = kind
 	down_t = 4.2
 	sfx.play("down")
@@ -1454,6 +1470,7 @@ func load_region(id: String, at := Vector2.INF) -> void:
 	floats.clear()
 	events.reset()
 	heroes.clear()
+	notorious.clear()
 	roadlife.reset()
 	world.set_region(id)
 	_place_spots()
@@ -1525,6 +1542,8 @@ func _bus_arrive() -> void:
 	cam.current = true
 	state = "play"
 	load_region(id)
+	if id != "makow":
+		press.hint("przyjazd")
 	fade = 1.0
 	hud.headline(CITY[id][0], "Dworzec. %s, godzina %02d:%02d. %s" % [events.DAYS[day % 7].capitalize(), int(clock * 24.0), int(fposmod(clock * 24.0, 1.0) * 60.0), "Dom, słodki dom." if id == "makow" else "Tu nikt cię nie zna. Na razie." if wstyd_level() < 2 else "Na dworcu wisi twoje zdjęcie."])
 	save_game()
@@ -1559,8 +1578,11 @@ func enter_vehicle(v) -> void:
 		return
 	match was:
 		"traffic":
-			var a = spawn_actor("ped" if v.fac == "" else v.fac, _free_near(v.pos - v.perp() * 0.5, 0.5))
-			if v.fac != "":
+			var a = spawn_actor("ped" if v.fac == "" else v.fac, _free_near(v.pos - v.perp() * 0.5, 0.5), notorious.opt(v.star))
+			if v.star != "":
+				notorious.on_car_taken(v)
+				a.sd["pcd"] = 30.0
+			elif v.fac != "":
 				a.angry = 20.0
 				add_rep(v.fac, -6.0)
 			elif rng.randf() < 0.25:
@@ -1571,6 +1593,7 @@ func enter_vehicle(v) -> void:
 				a.speak(["Moje auto!", "Złodziej!", "Kredyt mam na to!"][rng.randi() % 3], 2.5)
 			crime(6.0 * mod("steal", 1.0), v.pos)
 			stats["stolen"] += 1
+			press.hint("fura" if v.star != "" else "kradziez", {"auto": v.car_name, "n": stats["stolen"]}, v.pos)
 		"chase", "block":
 			if v.crew > 0 and was == "chase":
 				disembark(v)
@@ -1582,13 +1605,18 @@ func enter_vehicle(v) -> void:
 			if not v.keep and not v.own:
 				crime(2.5 * mod("steal", 1.0), v.pos)
 				stats["stolen"] += 1
+				press.hint("fura" if v.star != "" else "kradziez", {"auto": v.car_name, "n": stats["stolen"]}, v.pos)
+				if v.star != "":
+					notorious.on_car_taken(v)
 				if rng.randf() < 0.3:
 					sfx.at("horn", v.pos, 0.7)
 	v.mode = "player"
+	v.star = ""
+	v.rush = 1.0
 	v.siren = false
 	v.stall = 0.0
 	pcar = v
-	player.visible = v.body >= 13
+	player.visible = Cars.two_wheels(v.body)
 	sfx.play("door")
 	sfx.engine(true)
 	hud.car_name(v.car_name)
@@ -1632,6 +1660,10 @@ func use() -> void:
 	if not s.is_empty() and s["kind"] != "garage":
 		_interact(s)
 		return
+	var who = notorious.near()
+	if who != null:
+		notorious.talk(who)
+		return
 	var v = near_vehicle()
 	if v != null:
 		enter_vehicle(v)
@@ -1647,13 +1679,13 @@ func near_spot(r: float) -> Dictionary:
 
 ## Cena, jaka warsztat da za auto (tylko handlarz i jumkarz maja takie znajomosci).
 func sell_price() -> int:
-	var base: float = [260, 420, 560, 520, 760, 620, 600, 900, 1100, 700, 300, 260, 1500, 120, 130][pcar.body]
+	var base := Cars.price(pcar.body, pcar.brand)
 	return int(base * (0.35 + 0.65 * pcar.hp / pcar.hp_max) * mod("sell", 0.0) * (1.0 if pcar.own else 0.6) / 10.0) * 10
 
 
 func _garage_menu() -> void:
 	var c := int(GARAGE_COST * mod("garage", 1.0))
-	var o := [["Naprawa i nowy lakier: %d zł" % c, _garage, cash >= c and pcar.body < 13]]
+	var o := [["Naprawa i nowy lakier: %d zł" % c, _garage, cash >= c and not Cars.two_wheels(pcar.body)]]
 	if mod("sell", 0.0) > 0.0 and not pcar.keep:
 		var p := sell_price()
 		o.append(["Sprzedaj od ręki: +%d zł" % p, func():
@@ -1662,6 +1694,7 @@ func _garage_menu() -> void:
 			remove_vehicle(v)
 			earn(p, player.pos, "sprzedane")
 			sfx.play("cash")
+			press.hint("sprzedaz", {"auto": v.car_name, "kwota": p})
 			hud.message(["„Stan kolekcjonerski”, mówisz. „Kolekcja rdzy”, mówi mechanik i płaci.", "Umowa na serwetce, serwetka w ogniu, pieniądze w kieszeni."][rng.randi() % 2])])
 	o.append(["Nic, tylko zaparkowałem", func(): pass])
 	dialog({"title": "Warsztat", "text": "„Co my tu mamy… %s. Panie, kto to panu spawał?”" % pcar.car_name, "col": Color("#3f7fd0"), "opts": o})
@@ -1673,11 +1706,13 @@ func _garage() -> void:
 	pcar.burn = 0.0
 	pcar.foam = 0.0
 	pcar.vel = Vector2.ZERO
-	var m: Dictionary = Models.car(pcar.body, rng, Color.html(Models.CAR_COLORS[rng.randi() % Models.CAR_COLORS.size()]) if pcar.body < 10 else Color(0, 0, 0, 0))
+	var paint := Color.html(Cars.COLORS[rng.randi() % Cars.COLORS.size()]) if Cars.info(pcar.body)["c"] != "slu" else Color(0, 0, 0, 0)
+	var m: Dictionary = Cars.build(pcar.body, rng, paint, {"brand": pcar.brand})
 	pcar.mesh_i.mesh = m["mesh"]
 	heat = 0.0
 	fade = 1.0
 	sfx.play("spray")
+	press.hint("lakier", {"auto": pcar.car_name})
 	hud.message("Nowy lakier, nowe życie. Służby szukają już innego auta.")
 
 
@@ -1710,6 +1745,8 @@ func _interact(s: Dictionary) -> void:
 				return
 			cash -= pay
 			debt -= pay
+			if pay >= 50.0:
+				press.hint("splata" if debt > 0.5 else "bezdlugu", {"kwota": hud.fmt(pay)})
 			sfx.play("cash")
 			hud.message("Wpłacono %s zł. Zostało %s zł." % [hud.fmt(pay), hud.fmt(debt)] if debt > 0.5 else "Dług spłacony! Windykacja zostaje z niczym.")
 			if debt <= 0.5:
@@ -1751,6 +1788,8 @@ func _interact(s: Dictionary) -> void:
 				hud.message("Masz już zlecenie: „%s”. Skończ je albo porzuć (klawisz K)." % missions.cur["title"])
 			else:
 				missions.start(missions.offer_guest())
+		"demo":
+			notorious.demo_dialog()
 		"food":
 			_buy_food(s)
 		"loteria":
@@ -1775,6 +1814,7 @@ func _interact(s: Dictionary) -> void:
 			s["used"] = true
 			_act_say = [["Mam dziurę w chodniku i w budżecie!", "Obiecuję wszystko, a potem zobaczymy!", "Kto pożyczy sześć dych?!"][rng.randi() % 3], 3.0]
 			add_rep(s["fac"], 5.0)
+			press.hint("mowa", {}, player.pos)
 			for w in crowd.people:
 				if w.own == "ev:wiec":
 					w.cheer = 1.0
@@ -1803,6 +1843,7 @@ func _buy_food(s: Dictionary) -> void:
 ## Gol strzelony przez gracza na meczu, na ktorym nikt go nie zaprosil.
 func on_player_goal(e: Dictionary) -> void:
 	add_float("Gol z trybun!", player.pos, Color("#ffe066"), 2.5)
+	press.hint("gol", {}, player.pos)
 	if not e["hero"]:
 		e["hero"] = true
 		earn(80.0, player.pos + Vector2(0, 0.6), "zrzutka kibiców")
@@ -1843,6 +1884,7 @@ func buy(id: String) -> void:
 		var first: bool = not player.ammo.has(id)
 		give(id, 1.0)
 		if first:
+			press.hint("bron", {"bron": Weapons.LIST[id]["name"]})
 			player.weapon = id
 
 
@@ -1860,6 +1902,7 @@ func _buy_good(id: String) -> void:
 			sfx.play("alert")
 			crime(14.0, player.pos)
 			add_wstyd(1)
+			press.hint("sklep")
 			hud.message("Bramka zapiszczała na cały dyskont. Ochroniarz odłożył krzyżówkę.")
 		return
 	for g in Shops.goods(ch, day):
@@ -1955,6 +1998,8 @@ func attack() -> void:
 		player.ammo[wid] -= 1
 	stats["shots"] += 1
 	if wid in Weapons.LOUD:
+		if stats["shots"] % 7 == 0:
+			press.hint("strzaly", {"bron": w["name"], "n": stats["shots"]}, player_pos(), 0.6)
 		crowd.alarm(from, 11.0)
 		for a in actors:
 			if a.fac == "ped" and a.pos.distance_to(from) < 8.0:
@@ -1996,11 +2041,19 @@ func on_ko(a, by) -> void:
 	if by != player:
 		return
 	stats["ko"] += 1
-	if a.fac == "ped":
+	if a.star != "":
+		notorious.on_ko(a)
+		press.hint("nokaut_znany", {"kto": a.label}, a.pos)
+		crime(3.0, a.pos)
+	elif a.fac == "ped":
+		press.hint("nokaut", {}, a.pos)
 		crime(8.0, a.pos)
 	elif a.is_law():
+		press.hint("nokaut_sluzby", {}, a.pos)
 		crime(12.0, a.pos)
 	elif Factions.LIST.has(a.fac):
+		if a.fac != "windyk" and not a.mission:
+			press.hint("nokaut_frakcja", {"frakcja": Factions.LIST[a.fac]["name"]}, a.pos, 0.8)
 		if a.fac != "windyk":
 			add_rep(a.fac, -3.0, false)
 			for f in Factions.ORDER:
@@ -2038,6 +2091,8 @@ func on_theft(a) -> void:
 func on_mission_won(m: Dictionary) -> void:
 	stats["missions"] += 1
 	cash += m["pay"]
+	press.hint("finał" if m["id"] == "fin" else "urzad" if m.get("office", false) else "wystep" if m.get("guest", false) else "zlecenie",
+		{"tytul": m["title"], "kwota": hud.fmt(m["pay"]), "frakcja": Factions.LIST[m["fac"]]["name"] if Factions.LIST.has(m["fac"]) else "Zleceniodawca"})
 	if m.get("office", false):
 		var extra := ""
 		if m.get("clear", "") == "points":
@@ -2068,6 +2123,7 @@ func on_mission_won(m: Dictionary) -> void:
 
 
 func on_mission_failed(m: Dictionary, why: String) -> void:
+	press.hint("porazka", {"tytul": m["title"]})
 	if m["fac"] != "":
 		add_rep(m["fac"], -3.0, false)
 	hud.headline("Zlecenie przepadło", "„%s”  ·  %s" % [m["title"], why])
@@ -2250,6 +2306,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.pressed:
 			if state in ["menu", "pause", "map", "shop", "bus", "dialog"]:
 				hud.click(ev.position)
+			elif state == "play" and hud.press_rect.has_point(ev.position):
+				press.dismiss()
 			elif state == "play" and ev.position.x < get_viewport().get_visible_rect().size.x * 0.5:
 				joy_active = true
 				joy_idx = ev.index
@@ -2318,6 +2376,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			KEY_B:
 				if state == "play":
 					try_bribe()
+			KEY_T:
+				press.dismiss()
 			KEY_K:
 				if missions.active():
 					missions.fail("Porzucone")
@@ -2378,7 +2438,7 @@ func _joy() -> Vector2:
 
 
 func _drive(dt: float) -> void:
-	if pcar.body >= 13:                                       # jezdziec na hulajnodze albo rowerze
+	if Cars.two_wheels(pcar.body):                            # jezdziec na hulajnodze albo rowerze
 		player.pos = pcar.pos
 		player.facing = pcar.dir
 		player.position = Vector3(pcar.pos.x, 0.03, pcar.pos.y)
@@ -2407,7 +2467,7 @@ func _drive(dt: float) -> void:
 			crime(3.0, pcar.pos)
 	var sp0: float = absf(pcar.speed)
 	pcar.physics(dt, thr, steer, hand)
-	if pcar.body >= 13 and sp0 - absf(pcar.speed) > 2.4:      # lot przez kierownice
+	if Cars.two_wheels(pcar.body) and sp0 - absf(pcar.speed) > 2.4:      # lot przez kierownice
 		var v = pcar
 		_leave_car()
 		player.stun = 0.7
@@ -2415,7 +2475,7 @@ func _drive(dt: float) -> void:
 		v.vel = Vector2.ZERO
 		sfx.play("thud")
 		return
-	sfx.engine_rpm(absf(pcar.speed) / float(pcar.SPEC[pcar.body][0]), absf(thr))
+	sfx.engine_rpm(absf(pcar.speed) / float(pcar.spec[0]), absf(thr))
 	player.pos = pcar.pos
 
 
@@ -2517,6 +2577,8 @@ func _update(dt: float) -> void:
 	combat.tick(dt)
 	crowd.tick(dt)
 	events.tick(dt)
+	notorious.tick(dt)
+	press.tick(dt)
 	if not _act_say.is_empty():
 		_act_say[1] -= dt
 		if _act_say[1] <= 0.0:
@@ -2838,6 +2900,7 @@ func _restore(d: Dictionary) -> void:
 	dlg = {}
 	heroes.clear()
 	roadlife.post.clear()
+	press.reset()
 	var p := _apply(d)
 	load_region(_region_of(d), p)
 	night_cur = _night_target()
@@ -2911,6 +2974,8 @@ func _back() -> void:
 func _autoplay_step(dt: float) -> void:
 	if state == "map" or state == "shop":
 		state = "play"
+	if state == "dialog":                                     # bot tez musi cos odpowiedziec
+		dialog_pick(rng.randi() % (dlg["opts"] as Array).size())
 	_auto_t -= dt
 	if _auto_t <= 0.0:
 		_auto_t = rng.randf_range(0.5, 1.6)
@@ -2961,10 +3026,15 @@ func _run_demo() -> void:
 				c.vel = c.dir * 8.0
 			view_h = 13.0
 		"cars":
-			for b in 13:
-				var v = spawn_vehicle(b, p + Vector2(-4.5 + (b % 7) * 1.5, -1.6 if b < 7 else 1.8), -PI * 0.5, "parked")
+			var i := 0
+			for b in Cars.LIST.size():
+				if Cars.two_wheels(b):
+					continue
+				var v = spawn_vehicle(b, p + Vector2(-9.0 + (i % 13) * 1.5, -4.0 + (i / 13) * 3.4), -PI * 0.5, "parked")
 				v.keep = true
-			view_h = 8.0
+				i += 1
+			view_h = 14.0
+			zoom = 1.8
 		"boom":
 			combat.blast(p + Vector2(2.4, 0), 2.4, 60.0, null)
 			fx.fireworks(p + Vector2(-2, 0))
@@ -3004,6 +3074,37 @@ func _run_demo() -> void:
 		"busmap":
 			hud.map_mode = "bus"
 			state = "map"
+		"nielubiani", "manifestacja", "rondo", "przemarsz":    # cala smietanka towarzyska albo blokada drogi
+			if _demo == "nielubiani":
+				var i := 0
+				for id in NotoriousScript.WHO:
+					var a = spawn_actor("ped", _free_near(p + Vector2(-5.4 + (i % 7) * 1.8, -2.2 + (i / 7) * 2.2), 0.2), notorious.opt(id))
+					a.sd["pcd"] = 99.0
+					a.sd["talk"] = 0.3 * i
+					i += 1
+				view_h = 8.0
+			else:
+				var k: String = {"manifestacja": "pasy"}.get(_demo, _demo)
+				if notorious._reg == "":
+					notorious.tick(0.0)
+				for i in 40:
+					if notorious.start_demo(k, world.center, 0.0, 900.0):
+						break
+				if not notorious.demo.is_empty():
+					player.pos = _free_near(world.roadside(notorious.demo["pos"] + Vector2(3, 0), 1.0), 0.8)
+					player._sync()
+					_teleport_cleanup()
+					for i in 700:
+						for v in vehicles.duplicate():
+							v.tick(0.04)
+						_collide(0.04)
+						crowd.tick(0.04)
+						events.tick(0.04)
+						notorious.tick(0.04)
+						if i % 4 == 0:
+							_director()
+				view_h = 13.0
+				zoom = 1.9
 		"event":
 			var e: Dictionary = events.running()
 			if not e.is_empty():

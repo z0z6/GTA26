@@ -19,6 +19,7 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 | Porzuć zlecenie, pora dnia | K, N | |
 | Okazja postaci (przytrzymaj), bombonierka w kolejce, hulajnoga | G | OKAZJA |
 | Łapówka, gdy służby są tuż obok | B | KOPERTA |
+| Schowaj notkę prasową | T | dotknij karty |
 | Pauza, zapis, odczyt, konta | Esc | MENU |
 
 ## Co jest w grze
@@ -43,7 +44,15 @@ Otwórz projekt w Godot 4.4.x i naciśnij F5.
 - **Latarnie** co ok. 35 m wzdłuż ulic w zabudowie, sodowe albo LED, naprawdę oświetlają jezdnię i ludzi.
 - **Skala**: 1 kafel = 4,32 m, człowiek ma 1,75 m,
   auta mają realne długości, a droga krajowa ok. 8,6 m jezdni. Kolizje budynków idą dokładnie po obrysach z OSM.
-- **Porywanie aut**: 13 typów pojazdów (od Mikrusa po traktor i autobus), ruch uliczny jeździ po grafie prawdziwych ulic.
+- **Porywanie aut**: 38 typów samochodów (od Mikrusa, kabrioletu i tuningowanego gruza po śmieciarkę, betoniarkę, kampera i kombajn), 16 zmyślonych marek
+  i ponad 600 modeli z własną nazwą, proporcjami i osiągami. Do tego dachy, bagażniki z ładunkiem, rdza i maska z innego auta. Śmieciarka jeździ rano, gimbus przed dzwonkiem.
+- **Znani i nielubiani** (Esc → Znani i nielubiani: kartoteka i wyłącznik): dziesięć postaci o złej reputacji (awantury, kradzieże, wulgarność, roszczenia, konfrontacje),
+  pięcioro kandydatów do samorządu, którzy za deklarację poparcia obiecają wszystko (wybory co dwa tygodnie, w niedzielę), i pięcioro nowobogackich nuworyszy. E: rozmowa.
+- **Prasówka**: ponad 130 parodystycznych notek lokalnych portali, kont społecznościowych i gazet wjeżdża z dołu ekranu. Komentują to, co właśnie zrobiłeś
+  (kradzieże, pościgi, mandaty, zlecenia, wstyd, wybory), twoje rekordy, pogodę i dzień tygodnia, często ze „zdjęciem czytelnika” z miejsca zdarzenia. T chowa kartę.
+  Esc → Przegląd prasy: dwanaście ostatnich notek i częstotliwość (zwykła, rzadka, wyłączona).
+- **Manifestacje**: 15 zmyślonych grup (prawa grup i zawodów, luźniejsze obyczaje, cele, których nikt nie rozumie) co kilka minut blokuje przejście na ważnej drodze,
+  prawdziwe rondo albo maszeruje pasem krajówki. Auta stoją w korku, kierowcy narzekają. Można się przyłączyć albo zafundować kiełbasę i odblokować ruch.
 - **Dym** (5 poziomów): Straż Gminna, Policja, blokady, Prewencja, Wojsko Obrony Rynku. Zgubisz ich, znikając z oczu albo malując auto w warsztacie (W).
 - **Frakcje**: Ferajna z Rampy i Widłaki (gangi), Bractwo Wiecznej Zapiekanki i Zakon Wysokiego Napięcia (sekty),
   Partia Świętego Spokoju i Ruch Radykalnego Ronda (fikcyjne partie), Komitet Obrony Kałuży i Krasnale Wyzwolone (ugrupowania)
@@ -79,7 +88,7 @@ godot --headless --path . -- --autoplay=120 --steps=6 --seed=1                # 
 ```
 
 Zrzut ekranu (wymaga okna lub xvfb): `godot --rendering-driver opengl3 --path . -- --shot=plik.png --demo=chase --night`.
-Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission, bus, busmap, event. Miejsce: `--at=x,z` w kaflach, `--region=mlawa`, `--hour=20`, `--day=5`.
+Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission, bus, busmap, event, nielubiani, manifestacja, rondo, przemarsz. Miejsce: `--at=x,z` w kaflach, `--region=mlawa`, `--hour=20`, `--day=5`.
 
 ## Gdzie co zmieniać
 
@@ -88,12 +97,15 @@ Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission, bus, busm
 | `scripts/factions.gd` | frakcje i służby: cele, kolory, bronie, zachowania |
 | `scripts/weapons.gd`, `combat.gd` | parametry broni i ich działanie |
 | `scripts/missions.gd` | zlecenia (dane) i silnik kroków |
-| `scripts/vehicle.gd` | fizyka jazdy (`SPEC`), ruch uliczny, pościg |
+| `scripts/cars.gd` | samochody: typy, osiągi, ceny i częstość (`LIST`), marki (`BRANDS`), nadwozia |
+| `scripts/vehicle.gd` | fizyka jazdy, ruch uliczny, pościg |
 | `scripts/main.gd` | kontroler: dym, dług, zaludnianie, wejście, kamera, zapis |
 | `scripts/world.gd`, `roads.gd` | strumieniowanie mapy, kolizje, graf i siatki dróg |
 | `scripts/crowd.gd`, `events.gd` | zwykli ludzie i ich godziny (`LIFE`), rozkład wydarzeń (`WEEK`), mecz |
 | `scripts/accounts.gd` | konta graczy i pliki zapisu (`user://konta/`) |
 | `scripts/heroes.gd` | postacie: cechy (`mod`), okazje i ich skutki |
+| `scripts/press.gd`, `press_card.gd` | prasówka: teksty (`STORIES`), media, progi i wygląd kart |
+| `scripts/notorious.gd` | znani i nielubiani (`WHO`), obietnice, wybory, manifestacje (`DEMOS`) |
 | `scripts/roadlife.gd` | fotoradary, kontrole, roboty drogowe, wahadła, korki |
 | `scripts/shops.gd` | sieci sklepów, asortyment, godziny otwarcia |
 | `scripts/sfx.gd` | miksowanie dźwięku, stacje radiowe, muzyka sytuacyjna |

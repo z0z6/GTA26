@@ -3,6 +3,7 @@ extends SceneTree
 ## Uruchomienie: godot --headless --path . --script res://tests/smoke.gd
 
 const Models := preload("res://scripts/models.gd")
+const Cars := preload("res://scripts/cars.gd")
 const FlowScript := preload("res://scripts/flow.gd")
 const Factions := preload("res://scripts/factions.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -79,9 +80,7 @@ func _initialize() -> void:
 	_check(person_m > 1.6 and person_m < 1.9, "czlowiek ma %.2f m" % person_m)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
-	for bt in Models.BODY_NAMES.size():
-		var m: Dictionary = Models.car(bt, rng)
-		_check(absf(m["length"] * Cfg.METRES_PER_TILE - Models.CAR_REAL_M[bt]) < 0.05, "%s: %.1f m" % [Models.BODY_NAMES[bt], m["length"] * Cfg.METRES_PER_TILE])
+	_cars(rng)
 	var rw: float = 0.0
 	for i in roads.way_count():
 		if roads.kind(i) == 0 and not roads.one_way(i):
@@ -118,9 +117,65 @@ func _initialize() -> void:
 		_check(good, "postac " + L["name"])
 	for ch in Shops.CHAINS:
 		_check(Shops.goods(ch, 3).size() >= 9 and Shops.goods(ch, 3).filter(func(q): return q[4]).size() == 1, "sklep " + Shops.CHAINS[ch][0])
+	_press()
 	_regions(world)
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
+
+
+## Prasowka: kazda notka ma komplet pol, znane znaczniki, poprawne nawiasy, a kazde zdarzenie w kodzie ma swoje notki.
+func _press() -> void:
+	var P = load("res://scripts/press.gd")
+	var known := ["M", "G", "L", "m", "dlug", "kasa", "postac", "klub", "gdzie", "auto", "n", "kto", "frakcja", "tytul", "kwota", "v", "lim", "dym", "bron", "pm", "opinia", "haslo", "miejsce"]
+	var rx := RegEx.create_from_string("\\{(\\w+)")
+	var n := 0
+	var bad := []
+	for k in P.STORIES:
+		for s in P.STORIES[k]:
+			n += 1
+			if s.size() != 4 or not P.MEDIA.has(s[0]):
+				bad.append(k)
+			for t in s.slice(1):
+				for m in rx.search_all(t):
+					if not known.has(m.get_string(1)):
+						bad.append(k + ": " + m.get_string(1))
+				if t.count("[") != t.count("]") or t.count("{") != t.count("}") or t.count("„") != t.count("”"):
+					bad.append(k + ": " + t.left(30))
+	_check(bad.is_empty() and n >= 110, "notki prasowe: %d w %d rodzajach %s" % [n, P.STORIES.size(), "; ".join(bad)])
+	var hooks := RegEx.create_from_string("press\\.hint\\(\"([^\"]+)\"")
+	var miss := []
+	for f in ["main", "roadlife", "heroes", "notorious"]:
+		for m in hooks.search_all(FileAccess.get_file_as_string("res://scripts/%s.gd" % f)):
+			if not P.STORIES.has(m.get_string(1)):
+				miss.append(m.get_string(1))
+	_check(miss.is_empty(), "kazde zgloszone zdarzenie ma notke %s" % ", ".join(miss))
+	_check(P.plural(1, "a", "b", "c") == "a" and P.plural(3, "a", "b", "c") == "b" and P.plural(12, "a", "b", "c") == "c" and P.plural(24, "a", "b", "c") == "b", "odmiana liczebnikow")
+
+
+## Samochody: realne wymiary kazdego typu i marki, siatki, osiagi, powtarzalnosc modelu, dobor do pory dnia.
+func _cars(rng: RandomNumberGenerator) -> void:
+	var names := {}
+	for b in Cars.LIST.size():
+		var real: float = Cars.LIST[b]["m"]
+		var good := true
+		var lo := 99.0
+		var hi := 0.0
+		for br in Cars.BRANDS.size():
+			var m: Dictionary = Cars.build(b, rng, Color(0, 0, 0, 0), {"brand": br})
+			var len_m: float = m["length"] * Cfg.METRES_PER_TILE
+			lo = minf(lo, len_m)
+			hi = maxf(hi, len_m)
+			good = good and absf(len_m / real - 1.0) < 0.08 and m["mesh"].get_surface_count() == 1 and m["spec"].size() == 7 and m["width"] > 0.1 and m["width"] < 1.0
+			good = good and m["name"] == Cars.build(b, rng, Color(0, 0, 0, 0), {"brand": br})["name"]
+			names[m["name"]] = true
+		_check(good, "%s: %.1f-%.1f m" % [Cars.LIST[b]["n"], lo, hi])
+	_check(Cars.LIST.size() >= 40 and names.size() >= 450, "typow pojazdow %d, roznych modeli %d" % [Cars.LIST.size(), names.size()])
+	var seen := {}
+	var night := {}
+	for i in 4000:
+		seen[Cars.pick(rng, 8.0, 2)] = true
+		night[Cars.pick(rng, 2.0, 2)] = true
+	_check(seen.size() >= 28 and seen.has(30) and seen.has(34) and not night.has(30) and not night.has(34), "ruch rano: %d typow, noca bez smieciarki i gimbusa" % seen.size())
 
 
 ## Kazde miasto: promien 10 km, spojna siec drog, dworzec przy drodze, ludzie, zabudowa, trasy autobusow do wszystkich pozostalych.

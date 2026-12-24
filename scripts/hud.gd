@@ -7,6 +7,7 @@ const FONT_UI_FILE: Font = preload("res://fonts/Oswald-Variable.ttf")
 const LOGO: Texture2D = preload("res://textures/logo.webp")
 const HEROES_TEX: Texture2D = preload("res://textures/heroes.webp")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
+const PressCard := preload("res://scripts/press_card.gd")
 
 const GREEN := Color("#0b6b43")
 const BLUE := Color("#1c4f9c")
@@ -58,6 +59,9 @@ var _limit := 50
 var _limit_t := 0.0
 var _zoom := 1.0
 var _route_to := Vector2.INF
+var press_rect := Rect2()             # karta prasowki na ekranie (dotkniecie ja chowa)
+var _press_i := 0                    # ktora notka w archiwum, 0 = najnowsza
+var _up := 0.0                       # o ile karta podnosi komunikaty i predkosciomierz
 
 
 ## Nowe miasto: inny podglad mapy.
@@ -328,6 +332,8 @@ func _world_overlay() -> void:
 			var p := _scr(a.pos, 0.45) + Vector2(-13, -6)
 			draw_rect(Rect2(p, Vector2(26, 4)), Color(0, 0, 0, 0.6))
 			draw_rect(Rect2(p, Vector2(26 * clampf(a.hp / a.hp_max, 0, 1), 4)), game.Factions.color(a.fac))
+		if a.star != "" and a.state != "ko" and a.pos.distance_squared_to(game.cam_pos) < 200.0:      # znani maja wizytowke
+			_t(a.label, _scr(a.pos, 0.0) + Vector2(0, 26), 13, Color(game.NotoriousScript.WHO[a.star]["col"]).lightened(0.35), 1, null, 4)
 		if a.state == "ko" and a.timer > 5.0:
 			var c := _scr(a.pos, 0.3)
 			for k in 3:
@@ -355,6 +361,9 @@ func _world_overlay() -> void:
 			elif s["kind"] == "clinic" and game.player.hp < game.hp_max() - 1.0:
 				tx = "Przychodnia  ·  leczenie %d zł" % game.clinic_cost()
 			_prompt(_scr(s["pos"], 0.6) + Vector2(0, -34), key, tx)
+		elif game.notorious.near() != null:
+			var a = game.notorious.near()
+			_prompt(_scr(a.pos, 0.6) + Vector2(0, 52), key, game.notorious.prompt(a))
 		elif game.pcar == null:
 			var v = game.near_vehicle()
 			if v != null:
@@ -429,6 +438,26 @@ func _prompt(p: Vector2, key: String, s: String) -> void:
 	_plate(Rect2(x + 3, p.y - 10, kw, 20), YELLOW, 4)
 	_t(key, Vector2(x + 3 + kw * 0.5, p.y + 6), 15, INK, 1, FONT_D)
 	_t(s, Vector2(x + kw + 11, p.y + 5), 15, PAPER)
+
+
+## Prasowka: karta wjezdza z dolu, na telefonie obok przyciskow.
+func _press_card(sz: Vector2) -> void:
+	press_rect = Rect2()
+	_up = 0.0
+	var P = game.press
+	if P.cur.is_empty():
+		return
+	var w := minf(580.0, sz.x - (382.0 if game.touch else 40.0))
+	if w < 340.0:
+		return
+	var h: float = PressCard.layout(self, P.cur, w)["h"]
+	var k: float = P.slide()
+	_up = (h + 6.0) * clampf(k, 0.0, 1.0)
+	press_rect = Rect2(14.0 if game.touch else (sz.x - w) * 0.5, sz.y - (h + 10.0) * k, w, h)
+	var tip := ""
+	if int(P.cur["nr"]) <= 4:
+		tip = "dotknij, by schować" if game.touch else "T: schowaj"
+	PressCard.draw(self, P.cur, press_rect.position, w, false, tip)
 
 
 func _play_hud(sz: Vector2, dt: float) -> void:
@@ -593,18 +622,19 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		var r := Rect2(sz.x * 0.5 - w * 0.5, 62, w, 48)
 		_plate(r, Color(GREEN, a), 8, Color(1, 1, 1, a), 3)
 		_t(_sign, Vector2(sz.x * 0.5, r.position.y + 35), 30, Color(1, 1, 1, a), 1)
+	_press_card(sz)
 	if _car_t > 0.0 and game.pcar != null:
-		_t(_car, Vector2(sz.x * 0.5, sz.y - 46), 22, Color(PAPER, clampf(_car_t, 0, 1)), 1, FONT_D, 6)
+		_t(_car, Vector2(sz.x * 0.5, sz.y - _up - 46), 22, Color(PAPER, clampf(_car_t, 0, 1)), 1, FONT_D, 6)
 	if game.pcar != null:
 		var kmh: int = game.kmh()
 		if _limit_t <= 0.0:
 			_limit_t = 0.35
 			_limit = game.world.limit_at(game.pcar.pos)
-		var lc := Vector2(sz.x * 0.5 - 52, sz.y - 20)           # znak z ograniczeniem obok predkosci
+		var lc := Vector2(sz.x * 0.5 - 52, sz.y - _up - 20)           # znak z ograniczeniem obok predkosci
 		draw_circle(lc, 15.0, RED)
 		draw_circle(lc, 11.5, Color.WHITE)
 		_t(str(_limit), lc + Vector2(0, 5), 13, INK, 1, FONT_D)
-		_t("%d km/h" % kmh, Vector2(sz.x * 0.5 - 28, sz.y - 13), 18, Color("#ff8a78") if kmh > _limit + 10 else PAPER, 0, null, 4)
+		_t("%d km/h" % kmh, Vector2(sz.x * 0.5 - 28, sz.y - _up - 13), 18, Color("#ff8a78") if kmh > _limit + 10 else PAPER, 0, null, 4)
 	# --- naglowek i komunikat
 	if _head_t > 0.0:
 		var a := clampf(_head_t / 0.6, 0, 1) * clampf((7.0 - _head_t) / 0.25, 0, 1)
@@ -614,7 +644,7 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		for l in lines:
 			w = maxf(w, _w(l, 18))
 		w = maxf(w, _w(_head.to_upper(), 34, FONT_D)) + 56.0
-		var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.60, w, h)
+		var r := Rect2(sz.x * 0.5 - w * 0.5, minf(sz.y * 0.60, sz.y - _up - h - 14.0) if _up > 0.0 else sz.y * 0.60, w, h)
 		_plate(r, Color(YELLOW, 0.96 * a), 10, Color(INK, a), 4)
 		_t(_head.to_upper(), Vector2(sz.x * 0.5, r.position.y + 46), 34, Color(INK, a), 1, FONT_D)
 		for i in lines.size():
@@ -625,7 +655,7 @@ func _play_hud(sz: Vector2, dt: float) -> void:
 		var w := 0.0
 		for l in lines:
 			w = maxf(w, _w(l, 17))
-		var r := Rect2(sz.x * 0.5 - w * 0.5 - 16, sz.y - (66 if game.pcar == null else 88) - lines.size() * 22.0, w + 32, lines.size() * 22.0 + 14)
+		var r := Rect2(sz.x * 0.5 - w * 0.5 - 16, sz.y - _up - (66 if game.pcar == null else 88) - lines.size() * 22.0, w + 32, lines.size() * 22.0 + 14)
 		_plate(r, Color(TAR, 0.92 * a), 7)
 		for i in lines.size():
 			_t(lines[i], Vector2(sz.x * 0.5, r.position.y + 23 + i * 22), 17, Color(PAPER, a), 1)
@@ -775,6 +805,8 @@ func _minimap(r: Rect2) -> void:
 				_cam_icon(q, 4.0)
 	for w in game.roadlife.works:
 		_work_mark(put.call(w["A"]), put.call(w["B"]), put.call(w["mid"]), w["kind"], r.grow(-6), 5.0)
+	if not game.notorious.demo.is_empty():
+		_demo_mark(put.call(game.notorious.demo["pos"]), r.grow(-7), 6.0)
 	for o in game.heroes.opps:
 		var q: Vector2 = put.call(o["pos"])
 		if r.grow(-4).has_point(q):
@@ -823,6 +855,16 @@ func _work_mark(a: Vector2, b: Vector2, m: Vector2, kind: String, r: Rect2, s: f
 	else:
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -s * 1.2), m + Vector2(s * 1.2, s), m + Vector2(-s * 1.2, s)]), RED)
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -s * 0.6), m + Vector2(s * 0.7, s * 0.7), m + Vector2(-s * 0.7, s * 0.7)]), YELLOW)
+
+
+## Manifestacja: czerwona tabliczka na kiju.
+func _demo_mark(q: Vector2, r: Rect2, s: float) -> void:
+	if not r.has_point(q):
+		return
+	draw_line(q + Vector2(0, s * 1.5), q, INK, 3.0)
+	draw_rect(Rect2(q - Vector2(s * 1.35, s), Vector2(s * 2.7, s * 1.5)), INK)
+	draw_rect(Rect2(q - Vector2(s * 1.1, s * 0.78), Vector2(s * 2.2, s * 1.06)), RED)
+	draw_line(q + Vector2(-s * 0.7, -s * 0.25), q + Vector2(s * 0.7, -s * 0.25), PAPER, 2.0)
 
 
 func _spot_icon(q: Vector2, s: Dictionary, r: float) -> void:
@@ -978,13 +1020,13 @@ func _pause(sz: Vector2) -> void:
 		_end()
 		return
 	var c := sz * 0.5
-	var r := Rect2(c.x - 220, c.y - 200, 440, 400)
+	var r := Rect2(c.x - 220, c.y - 246, 440, 492)
 	_plate(r, TAR, 12, PAPER, 3)
 	_t("PAUZA", Vector2(c.x, r.position.y + 56), 44, PAPER, 1, FONT_D)
 	var acc = game.accounts
 	_t("Konto: %s" % acc.name_of(acc.current) if acc.current != "" else "Gra bez konta", Vector2(c.x, r.position.y + 84), 18, YELLOW, 1)
 	var y := r.position.y + 100
-	for b in [["Wróć do gry", "wroc_gra"], ["Zapisz grę", "zapisz"], ["Wczytaj grę", "wczytaj"], ["Zmień konto", "zmien"], ["Menu główne", "menu"]]:
+	for b in [["Wróć do gry", "wroc_gra"], ["Zapisz grę", "zapisz"], ["Wczytaj grę", "wczytaj"], ["Znani i nielubiani", "nielubiani"], ["Przegląd prasy", "prasa"], ["Zmień konto", "zmien"], ["Menu główne", "menu"]]:
 		_button(Rect2(c.x - 170, y, 340, 40), b[0], b[1], b[1] == "wroc_gra")
 		y += 46
 	var s: Dictionary = game.stats
@@ -1128,6 +1170,10 @@ func _screen(sz: Vector2) -> void:
 			_button(Rect2(r.end.x - 254, r.end.y - 62, 230, 44), "Anuluj", "cofnij")
 		"postac":
 			_pick(sz)
+		"nielubiani":
+			_notorious(sz)
+		"prasa":
+			_press_archive(sz)
 		"zapisz", "wczytaj":
 			var slots: Array = acc.SLOTS if screen == "wczytaj" else acc.SLOTS.slice(1)
 			var h := 142.0 + slots.size() * 68.0
@@ -1156,6 +1202,59 @@ func _screen(sz: Vector2) -> void:
 				_t(lines[i], Vector2(c.x, r.position.y + 40 + i * 26), 19, PAPER, 1)
 			_button(Rect2(c.x + 8, r.end.y - 60, 240, 44), "Nie", "cofnij")         # pierwsza, wiec Enter nie kasuje przez pomylke
 			_button(Rect2(c.x - 248, r.end.y - 60, 240, 44), _ask["yes"], "tak", false, true)
+
+
+## Przeglad prasy: ostatnie notki w calosci, z komentarzem, i czestotliwosc.
+func _press_archive(sz: Vector2) -> void:
+	var A: Array = game.hs.get("prasa", [])
+	var r := Rect2(sz.x * 0.5 - 400, sz.y * 0.5 - 220, 800, 440)
+	_panel(r, "PRZEGLĄD PRASY", "" if A.is_empty() else "%d z %d" % [_press_i + 1, A.size()])
+	if A.is_empty():
+		_t("Prasa jeszcze o tobie nie słyszała. Daj jej powód.", r.get_center(), 20, PAPER, 1)
+	else:
+		_press_i = clampi(_press_i, 0, A.size() - 1)
+		var s: Dictionary = A[A.size() - 1 - _press_i]
+		var h: float = PressCard.layout(self, s, 740.0, true)["h"]
+		var ago: int = game.day - int(s["day"])
+		PressCard.draw(self, s, Vector2(r.position.x + 30, r.position.y + 62 + (300.0 - h) * 0.5), 740.0, true, "dzisiaj" if ago <= 0 else "wczoraj" if ago == 1 else "%d dni temu" % ago)
+	var y := r.end.y - 56.0
+	_button(Rect2(r.position.x + 20, y, 130, 40), "Starsza", "prasa_o:1", true)
+	_button(Rect2(r.position.x + 158, y, 130, 40), "Nowsza", "prasa_o:-1")
+	_button(Rect2(r.position.x + 296, y, 334, 40), "Częstotliwość: %s" % game.press.mode_name(), "prasa_tryb")
+	_button(Rect2(r.end.x - 162, y, 142, 40), "Wróć", "cofnij")
+
+
+## Kartoteka: kto komu zalazl za skore, wybory i wylacznik calej atrakcji.
+func _notorious(sz: Vector2) -> void:
+	var N = game.notorious
+	var r := Rect2(sz.x * 0.5 - 468, sz.y * 0.5 - 262, 936, 524)
+	_panel(r, "ZNANI I NIELUBIANI", "wybory %s" % N._when())
+	var half := (r.size.x - 48.0) * 0.5
+	var y := [r.position.y + 76.0, r.position.y + 76.0]
+	for g in N.GROUPS:
+		var col := 0 if g == "zly" else 1
+		var x := r.position.x + 18.0 + col * (half + 12.0)
+		_t(N.GROUPS[g], Vector2(x, y[col]), 15, YELLOW, 0, FONT_D)
+		y[col] += 8.0
+		for id in N.WHO:
+			var W: Dictionary = N.WHO[id]
+			if W["g"] != g:
+				continue
+			var q := Rect2(x, y[col], half, 31)
+			var known: bool = N.met(id)
+			_plate(q, Color(1, 1, 1, 0.07 if known else 0.03), 5)
+			draw_rect(Rect2(q.position + Vector2(5, 5), Vector2(4, 21)), Color(W["col"], 1.0 if known else 0.4))
+			_t(W["name"], q.position + Vector2(17, 14), 15, PAPER if known else Color(PAPER, 0.55))
+			_t(W["tag"] if known else "Jeszcze się nie znacie. Korzystaj.", q.position + Vector2(17, 27), 12, Color(PAPER, 0.8 if known else 0.4))
+			if known:
+				_t("niechęć %d%%" % N.dislike(id), Vector2(q.end.x - 10, q.position.y + 15), 13, Color("#ff9d8a"), 2)
+				var n := int(game.hs.get("popar", {}).get(id, 0))
+				if n > 0:
+					_t("twoje podpisy: %d" % n, Vector2(q.end.x - 10, q.position.y + 27), 11, Color("#9be58a"), 2)
+			y[col] += 34.0
+		y[col] += 18.0
+	_button(Rect2(r.position.x + 18, r.end.y - 54, half, 40), "Atrakcja włączona: wyłącz" if N.on() else "Atrakcja wyłączona: włącz", "zin", true)
+	_button(Rect2(r.end.x - 18 - half, r.end.y - 54, half, 40), "Wróć", "cofnij")
 
 
 ## Wybor postaci: portrety po lewej, opis wskazanej po prawej.
@@ -1307,7 +1406,14 @@ func _do(a: String) -> void:
 			game.start_game()
 		"wroc_gra":
 			game.state = "play"
-		"konta", "nowe", "wczytaj":
+		"zin":
+			game.notorious.toggle()
+		"prasa_tryb":
+			game.press.cycle_mode()
+		"prasa_o":
+			_press_i = clampi(_press_i + int(arg), 0, maxi(0, (game.hs.get("prasa", []) as Array).size() - 1))
+		"konta", "nowe", "wczytaj", "nielubiani", "prasa":
+			_press_i = 0
 			open_screen(a)
 		"zapisz":
 			open_screen(a)
@@ -1525,6 +1631,10 @@ func _map(sz: Vector2) -> void:
 				_spot_icon(q, sp, 5.0)
 	for w in game.roadlife.works:
 		_work_mark(at.call(w["A"]), at.call(w["B"]), at.call(w["mid"]), w["kind"], r, 7.0)
+	if not game.notorious.demo.is_empty():
+		_demo_mark(at.call(game.notorious.demo["pos"]), r, 8.0)
+		if _zoom > 2.0:
+			_t("Manifestacja: " + game.notorious.demo["q"]["w"], at.call(game.notorious.demo["pos"]) + Vector2(0, 24), 13, Color("#ffd0c0"), 1, null, 4)
 	if _zoom > 1.5:
 		for c in game.roadlife.cams:
 			var q: Vector2 = at.call(c["pos"])

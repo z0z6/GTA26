@@ -128,7 +128,7 @@ func engine_rpm(k: float, thr: float) -> void:
 
 
 func _start_radio() -> void:
-	if _mute or radio == 0 or _light() >= 13:
+	if _mute or radio == 0 or _light() in [13, 14]:
 		_rad.stop()
 		return
 	var s: AudioStreamOggVorbis = load("res://audio/m_%s.ogg" % RADIO_F[radio])

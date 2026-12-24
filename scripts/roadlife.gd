@@ -143,6 +143,7 @@ func _cams_tick(dt: float, pp: Vector2) -> void:
 			c["node"].queue_free()
 			c["node"] = null
 			c["prop"] = null
+			game.press.hint("radar", {}, c["pos"])
 			game.hud.message("Fotoradar zakończył służbę. Kierowcy trąbią z uznaniem.")
 			continue
 		if d2 > 3600.0:
@@ -171,6 +172,7 @@ func fine(over: int, v: int, lim: int) -> void:
 		if over > q[0]:
 			f = q[1]
 	game.add_float("%d km/h przy %d!" % [v, lim], game.player_pos(), Color("#ffe066"), 2.4)
+	game.press.hint("mandat", {"v": v, "lim": lim}, game.player_pos())
 	if game.pcar.own or game.rng.randf() < 0.6:
 		post.append([game.rng.randf_range(25.0, 60.0), f, "%d km/h przy ograniczeniu do %d" % [v, lim], mini(15, 1 + over / 6)])
 	else:
@@ -439,7 +441,7 @@ func _queue_up(w: Dictionary) -> void:
 				busy = true
 		if busy or p.distance_to(game.player_pos()) < 12.0:
 			continue
-		var v = game.spawn_vehicle([1, 2, 3, 1, 5, 2, 4, 0][game.rng.randi() % 8], p, 0.0, "traffic")
+		var v = game.spawn_vehicle([1, 2, 3, 1, 5, 2, 4, 0, 19, 20, 20, 22, 23, 24, 25, 39][game.rng.randi() % 16], p, 0.0, "traffic")
 		v.start_traffic({"p": p, "dir": w["d"], "way": w["way"], "a": w["a"], "b": w["b"]}, fwd)
 		v.vel = Vector2.ZERO
 		v.jam = true
