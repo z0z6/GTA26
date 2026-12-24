@@ -42,6 +42,8 @@ var push := Vector2.ZERO
 var label := ""
 var post := false                   # policjant na kontroli drogowej: stoi, dopoki nie ma dymu
 var vid := 0                        # ktory glos ma ta osoba
+var star := ""                      # znana osoba: klucz w notorious.gd → WHO
+var sd := {}                        # jej pamiec: cele, zegary, humory
 var _foot := 0.0
 var _scream := 0.0
 
@@ -72,6 +74,10 @@ func setup(g, faction: String, p: Vector2, opt := {}) -> void:
 		hp = 25.0
 		state = "idle"
 		loot = game.rng.randi_range(5, 60)
+		star = opt.get("star", "")
+		if star != "":
+			label = game.NotoriousScript.WHO[star]["name"]
+			hp = 55.0
 	else:
 		info = game.Factions.info(fac)
 		hp = info["hp"] * (3.2 if boss else 1.0)
@@ -123,7 +129,8 @@ func hurt(d: float, from: Vector2, by, imp := 0.0) -> void:
 	ch.flash()
 	push += (pos - from).normalized() * imp
 	if fac == "ped":
-		alarm(from, 1.5)
+		if star == "" or not game.notorious.on_hurt(self, by):
+			alarm(from, 1.5)
 	elif by == game.player:
 		angry = 14.0
 		target = game.player
@@ -270,7 +277,7 @@ func _ped(dt: float) -> Array:
 	timer -= dt
 	say_cd -= dt
 	think_t -= dt
-	if think_t <= 0.0:
+	if think_t <= 0.0 and sd.get("block", 0.0) <= 0.0:
 		think_t = 0.3
 		for c in game.vehicles:
 			var rel: Vector2 = pos - c.pos
@@ -282,6 +289,8 @@ func _ped(dt: float) -> Array:
 					timer = 0.7
 					if rng.randf() < 0.3:
 						speak("Jak jedziesz?!")
+	if star != "" and state != "flee":
+		return game.notorious.act(self, dt)
 	if say_cd <= 0.0:
 		say_cd = rng.randf_range(12.0, 45.0)
 		if state != "flee":

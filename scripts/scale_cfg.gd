@@ -9,7 +9,7 @@
 ## PEOPLE    mnożnik rozmiaru postaci (gracz, wierzyciele, przechodnie, inni gracze) razem z kolizjami, cieniami,
 ##           dymkami, rzucanymi przedmiotami i zbieranymi monetami/torbami. Liczony tak, żeby dorosły miał
 ##           PERSON_M metrów wzrostu (dziecko ok. 1,3 m, komornik ok. 2 m, bo modele mają własną skalę).
-## REAL_CARS auta mają realne długości (models.gd → CAR_REAL_M), np. osobowe 4,6 m, autobus 12 m.
+## REAL_CARS auta mają realne długości (cars.gd → LIST, pole m), np. osobowe 4,6 m, autobus 12 m.
 ## FLOOR_M   wysokość kondygnacji budynków w metrach.
 ##
 ## Prędkości (kafle/s) nie są zmieniane: na ekranie bohater porusza się ZOOM razy szybciej niż w pierwotnej

@@ -95,6 +95,7 @@ func tick(dt: float) -> void:
 		errand["t"] -= dt
 		if game.player_pos().distance_to(errand["pos"]) < 1.6:
 			game.earn(errand["pay"], game.player_pos(), "dostawa")
+			game.press.hint("dostawa")
 			game.sfx.play("doorbell")
 			game.events._say(errand["pos"], ["Zimne trochę.", "Ale szybko!", "A sosik?", "Reszty nie trzeba. Żartowałem."][game.rng.randi() % 4], Color("#15181c"))
 			errand = {}
@@ -199,7 +200,7 @@ func _find() -> void:
 				_add(k, pp, {"who": c[rng.randi() % c.size()]})
 		"gruz", "fura":
 			for v in game.vehicles:
-				var ok: bool = v.mode == "parked" and not v.own and v.body < 8 if k == "gruz" else v.mode == "traffic" and v.fac == "" and v.body in [2, 3, 4, 6] and not v.jam
+				var ok: bool = v.mode == "parked" and not v.own and v.star == "" and game.Cars.common(v.body) if k == "gruz" else v.mode == "traffic" and v.fac == "" and game.Cars.classy(v.body) and not v.jam
 				if ok and not v.keep and v.pos.distance_to(pp) < 24.0 and not opps.any(func(o): return o.get("car") == v):
 					_add(k, v.pos, {"car": v})
 					return
@@ -319,6 +320,7 @@ func _use(o: Dictionary) -> void:
 				game.add_wstyd(1)
 		"murek":
 			game.hs["walls"] = int(game.hs.get("walls", 0)) + 1
+			game.press.hint("murek", {"n": game.hs["walls"]}, p, 0.8)
 			game.add_float("Murek nr %d oznaczony" % game.hs["walls"], p, Color("#ffe066"), 2.2)
 			game._act_say = ["Ulga!", 2.0]
 			game.sfx.play("pour")

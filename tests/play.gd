@@ -16,6 +16,8 @@ func _initialize() -> void:
 	g.start_game()
 	g.roadlife._t = 1e9                                      # roboty i kontrole maja wlasny test
 	g.roadlife._check_t = 1e9
+	g.notorious.paused = true
+	g.press.paused = true
 	_accounts()
 	_weapons()
 	_traffic()
@@ -30,6 +32,10 @@ func _initialize() -> void:
 	_town()
 	_heroes()
 	_office()
+	_cars()
+	_notorious()
+	_demos()
+	_press()
 	print("WYNIK: ", "OK" if ok else "BLAD")
 	quit(0 if ok else 1)
 
@@ -673,6 +679,7 @@ func _roadlife() -> void:
 				g._update(DT)
 				for j in 2:
 					if is_instance_valid(cars[j]) and not passed[j]:
+						cars[j].idle_t = 0.0                 # poza kadrem auto czekajace 9 s znika, a tu ma doczekac zielonego
 						var rel: Vector2 = cars[j].pos - w["mid"]
 						passed[j] = rel.dot(w["d"]) * (1.0 if j == 0 else -1.0) > 4.0
 						if absf(rel.dot(w["d"])) < 2.6:
@@ -836,3 +843,372 @@ func _office() -> void:
 			_check(g.debt < 600.0, "  dlug po umorzeniu: %d zl" % g.debt)
 		if g.missions.active():
 			g.missions.fail("test")
+
+
+## Kazdy typ pojazdu jezdzi, da sie nim wsiasc i wysiasc, a warsztat oddaje ten sam model.
+func _cars() -> void:
+	if g.world.region != "makow":
+		g.load_region("makow")
+	_clear()
+	_heal()
+	g.state = "play"
+	g.heat = 0.0
+	g.drunk = 0.0
+	g._dir_t = 1e9
+	g.crowd._t = 1e9
+	var r: Dictionary = g.world.roads.nearest(g.world.on_road(g.world.place_pos("Siemniewo") + Vector2(0, 150)), 20.0)
+	var bad := []
+	for b in g.Cars.LIST.size():
+		_tp(r["p"])
+		var v = g.spawn_vehicle(b, r["p"], (r["dir"] as Vector2).angle(), "parked")
+		v.own = true
+		g.enter_vehicle(v)
+		for i in 60:
+			v.physics(DT, 1.0, 0.0, false)
+		if v.speed < v.spec[0] * 0.35 or not is_finite(v.pos.x) or g.pcar != v or v.car_name == "":
+			bad.append("%s %.1f/%.1f" % [v.car_name, v.speed, v.spec[0]])
+		var nm: String = v.car_name
+		var sc: float = v.mesh_i.scale.x
+		if not g.Cars.two_wheels(b):
+			g.cash = 1000.0
+			g._garage()
+			if v.car_name != nm or v.mesh_i.scale.x != sc:
+				bad.append("warsztat " + nm)
+		if g.pcar != null:
+			g._leave_car()
+		_clear()
+	_check(bad.is_empty(), "jazda probna: %d typow %s" % [g.Cars.LIST.size(), ", ".join(bad)])
+	g._dir_t = 0.0
+	g.crowd._t = 0.0
+
+
+## Znani i nielubiani: kazdy robi swoje, rozmowy, podpisy, wybory, zapis i wylacznik.
+func _notorious() -> void:
+	var N = g.notorious
+	var W: Dictionary = N.WHO
+	g._dir_t = 1e9
+	g.hs = {}
+	var quiet := func():
+		_clear()
+		_heal()
+		g.player.stun = 0.0
+		g.heat = 0.0
+		g.wstyd = 0
+		g.state = "play"
+		g.clock = 0.5
+		N.paused = false
+		N._t = 1e9
+		N._demo_t = 1e9
+		g.crowd._t = 1e9
+	quiet.call()
+	_tp(g.world.find_start(Vector2i(g.world.place_pos("Rynek"))))
+	var P: Vector2 = g.player.pos
+	var put := func(id: String, off: Vector2):
+		return g.spawn_actor("ped", g._free_near(P + off, 0.3), N.opt(id))
+	# zlodziej: okrada gracza, a po nokaucie oddaje lup
+	g.cash = 200.0
+	var a = put.call("raczka", Vector2(2.5, 0))
+	var t := 0.0
+	while g.cash >= 200.0 and t < 15.0:
+		g._update(DT)
+		t += DT
+	_check(g.cash < 200.0 and a.state == "flee", "Rysiek zabral %d zl po %.0f s i ucieka" % [200.0 - g.cash, t])
+	var n0: int = g.pickups.size()
+	a.hurt(500.0, P, g.player)
+	_check(a.state == "ko" and g.pickups.size() > n0 and g.heat_level() == 0, "  po nokaucie lup lezy na ziemi, bez poscigu")
+	# awanturnik: bije, ale nie zabija
+	quiet.call()
+	g.player.pos = P
+	a = put.call("zadyma", Vector2(1.5, 0))
+	a.sd["mad"] = 8.0
+	g.player.hp = 100.0
+	for i in int(25.0 / DT):
+		g._update(DT)
+	_check(g.player.hp < 100.0 and g.player.hp > 40.0 and g.state == "play", "Zdzichu poturbowal gracza do %d zdrowia i dal spokoj" % g.player.hp)
+	a.sd["leave"] = 0.0
+	a.hurt(5.0, P, g.player)
+	_check(a.sd.get("mad", 0.0) > 0.0, "  uderzony oddaje")
+	# przechodnie: ofiara wsrod tlumu, dzieci bezpieczne
+	quiet.call()
+	g.player.pos = P + Vector2(0, 40)
+	for i in 8:
+		g.crowd.add(g._free_near(P + Vector2(2.0 + i * 0.4, 0), 0.6), i, "x", "idle").goal = P
+	a = put.call("piorun", Vector2(0, 0))
+	g.cam_pos = P
+	var f0: int = N._file("piorun")[1]
+	for i in int(25.0 / DT):
+		for w in g.crowd.people:
+			w.t = maxf(w.t, 1.0)
+		a.tick(DT)
+	_check(int(N._file("piorun")[1]) > f0 and N.dislike("piorun") > 58, "Mariola zaczepia przechodniow, niechec %d%%" % N.dislike("piorun"))
+	# konfrontacyjna: staje na jezdni, auta czekaja
+	quiet.call()
+	var r: Dictionary = g.world.roads.nearest(g.world.on_road(g.world.place_pos("Liceum")), 20.0)
+	_tp(r["p"] + Vector2(0, 14))
+	a = g.spawn_actor("ped", r["p"], N.opt("szlaban"))
+	a.sd["block"] = 12.0
+	var v = g.spawn_vehicle(2, r["p"] - r["dir"] * 5.0, 0.0, "traffic")
+	v.start_traffic({"p": r["p"] - r["dir"] * 5.0, "dir": r["dir"], "way": r["way"], "a": r["a"], "b": r["b"]}, true)
+	a.pos = v.pos + v.dir * 4.0
+	var p0: Vector2 = a.pos
+	for i in int(8.0 / DT):
+		g._update(DT)
+	_check(a.state != "ko" and a.pos.distance_to(p0) < 0.4 and v.vel.length() < 0.5, "Wiesia stoi na jezdni, auto czeka %.1f kafla przed nia" % v.pos.distance_to(a.pos))
+	# samorzadowiec: sam podchodzi, obiecuje, podpis, drugi kandydat, wybory
+	quiet.call()
+	_tp(P)
+	g.day = 8
+	a = put.call("bulwa", Vector2(4, 0))
+	t = 0.0
+	while N.near() == null and t < 12.0:
+		g._update(DT)
+		t += DT
+	_check(N.near() == a and a.sd.has("prom"), "radny Bulwa dopadl wyborce po %.0f s: %s" % [t, a.sd.get("prom", "")])
+	g.use()
+	_check(g.state == "dialog" and g.dlg["title"] == W["bulwa"]["name"], "  rozmowa pod E")
+	g.dialog_pick(1)
+	_check(g.state == "dialog", "  pytanie o pieniadze: nowa obietnica")
+	g.dialog_pick(0)
+	_check(g.state == "play" and g.hs["popar"].has("bulwa") and g.hs["obiet"].size() == 1, "  deklaracja podpisana")
+	var w0: int = g.wstyd
+	quiet.call()
+	g.player.pos = P
+	a = put.call("wstega", Vector2(0.6, 0))
+	N._support(a, "x")
+	_check(g.wstyd > w0 and g.hs["popar"].size() == 2, "  poparcie dwojga naraz: wstyd %d" % g.wstyd)
+	var snap: Dictionary = JSON.parse_string(JSON.stringify(g._snapshot()))
+	N._elections()
+	_check(g.hs["popar"].size() == 2, "  przed terminem nic sie nie dzieje (zostalo %d dni)" % N.days_left())
+	g.day = 13
+	g.clock = 0.9
+	N._elections()
+	_check(g.hs["popar"].is_empty() and g.hud._head == "Wybory samorządowe", "  wybory: %s" % g.hud._head_sub)
+	g._apply(snap)
+	_check(int(g.hs["popar"]["bulwa"]) == 1 and N.met("bulwa") and N.dislike("bulwa") >= 41, "  podpisy i kartoteka wracaja z zapisu")
+	# nuworysz: napiwek tylko raz, auto na firme
+	quiet.call()
+	_tp(P)
+	a = put.call("hektar", Vector2(0.7, 0))
+	g.cash = 50.0
+	for k in 2:
+		N.talk(a)
+		g.dialog_pick(0)
+	_check(g.cash > 50.0 and g.cash <= 110.0, "Hektar rzucil napiwek raz: %d zl" % (g.cash - 50.0))
+	N.talk(a)
+	g.dialog_pick(1)
+	_check(g.state == "dialog" and (g.dlg["text"] as String).contains("basenem"), "  pytanie o hektary")
+	g.dialog_pick(1)
+	var o: Dictionary = N.rich_ride()
+	v = g.spawn_vehicle(o["body"], r["p"], 0.0, "traffic", "", o)
+	v.start_traffic(r, true)
+	v.vel = Vector2.ZERO
+	g.player.pos = v.pos + v.perp() * 0.5
+	g.enter_vehicle(v)
+	_check(g.pcar == v and N.live("now").any(func(q): return q.star == o["star"]), "  %s: wlasciciel wysiadl i krzyczy" % v.car_name)
+	g._leave_car()
+	# samo sie dzieje: w kwadrans gry pojawia sie kazda grupa; wylacznik sprzata
+	quiet.call()
+	_tp(P)
+	N._t = 0.0
+	g._dir_t = 0.0
+	g.crowd._t = 0.0
+	var seen := {}
+	for i in int(150.0 / DT):
+		g._update(DT)
+		_heal()
+		g.state = "play"
+		if i % 30 == 0:
+			for q in N.live():
+				seen[W[q.star]["g"]] = true
+	_check(seen.size() == 3, "w dwie i pol minuty widac wszystkie grupy: %s" % ", ".join(seen.keys()))
+	N.toggle()
+	_check(not N.on() and N.live().is_empty(), "wylacznik w pauzie usuwa wszystkich")
+	N.toggle()
+	_check(N.on(), "  i przywraca")
+	for id in W:
+		var D: Dictionary = W[id]
+		if D["say"].size() < 3 or N._look(id)["mesh"].get_surface_count() != 1 or not N.GROUPS.has(D["g"]):
+			_check(false, "niepelna postac " + id)
+	_check(W.size() == 20 and N.DEMOS.size() == 15, "20 postaci i 15 manifestacji")
+
+
+## Manifestacje: na pasach, na rondzie i przemarsz. Auta czekaja, nikt nie wjezdza w ludzi, potem ruch wraca.
+func _demos() -> void:
+	var N = g.notorious
+	N.paused = false
+	for c in [["makow", "pasy"], ["makow", "przemarsz"], ["pultusk", "rondo"]]:
+		if g.world.region != c[0]:
+			g.load_region(c[0])
+		_clear()
+		_heal()
+		g.state = "play"
+		g.heat = 0.0
+		g.clock = 0.45
+		g.day = 2
+		N.end_demo()
+		N._demo_t = 1e9
+		N._t = 1e9
+		g._dir_t = 0.0
+		g.crowd._t = 0.0
+		N.tick(0.0)
+		var ok2 := false
+		for i in 60:
+			ok2 = ok2 or N.start_demo(c[1], g.world.center, 0.0, 700.0)
+		_check(ok2 and N.demo["kind"] == c[1], "%s: %s" % [c[1], N.demo.get("where", "brak miejsca")])
+		if not ok2:
+			continue
+		N.demo["ttl"] = 75.0
+		var node: int = N.demo["nodes"][0]
+		_tp(g.world.roadside(N.demo["pos"] + Vector2(6, 6), 1.0))
+		g.player.pos = g._free_near(g.player.pos, 0.6)
+		var most := 0
+		var worst := 0
+		var t := 0.0
+		while not N.demo.is_empty() and t < 100.0:
+			g._update(DT)
+			_heal()
+			g.player.pos = g.player.pos
+			t += DT
+			most = maxi(most, N.held())
+			if t > 6.0:
+				var hit := 0
+				for w in N._crowd:
+					for v in g.vehicles:
+						if v.mode == "traffic" and v.vel.length() > 0.5 and v.overlaps(w.pos, -0.06):
+							hit += 1
+				worst = maxi(worst, hit)
+		_check(most >= 3 and worst <= 1, "  stalo aut: %d, najechan w jednej chwili: %d" % [most, worst])
+		_check(N.demo.is_empty() and g.world.roads.astar.get_point_weight_scale(node) == 1.0 and not g.spots.any(func(s): return s["kind"] == "demo"), "  rozeszla sie po %.0f s, nawigacja odblokowana" % t)
+		_sim(25.0)
+		var mv: int = g.vehicles.filter(func(q): return q.mode == "traffic" and q.vel.length() > 0.6).size()
+		var all: int = g.vehicles.filter(func(q): return q.mode == "traffic").size()
+		_check(mv >= all * 0.5, "  ruch wrocil: jedzie %d z %d" % [mv, all])
+	# rozmowa, kielbasa i halas
+	for i in 60:
+		if N.start_demo("rondo", g.world.center, 0.0, 700.0):
+			break
+	_tp(g.world.roadside(N.demo["pos"], 0.6))
+	_sim(3.0)
+	N.demo_dialog()
+	_check(g.state == "dialog" and g.dlg["opts"].size() == 4, "rozmowa z manifestujacymi")
+	g.dialog_pick(0)
+	g.cash = 100.0
+	N.demo_dialog()
+	g.dialog_pick(2)
+	_check(N.demo.is_empty() and g.cash == 40.0, "  kielbasa za 60 zl konczy blokade")
+	for i in 60:
+		if N.start_demo("rondo", g.player.pos, 0.0, 60.0):
+			break
+	_sim(1.0)
+	g.crowd.alarm(N.demo["pos"], 12.0)
+	_sim(0.3)
+	_check(g.crowd.people.filter(func(w): return w.own == "ev:demo" and w.mode == "flee").size() > 2, "  strzaly rozganiaja tlum")
+	N.end_demo()
+	N.paused = true
+
+
+## Prasowka: notki mieszcza sie na karcie, reaguja na zdarzenia, nie powtarzaja sie, daja sie schowac, wylaczyc i zapisac.
+func _press() -> void:
+	var P = g.press
+	var Card = g.HudScript.PressCard
+	if g.world.region != "makow":
+		g.load_region("makow")
+	_clear()
+	_heal()
+	g.state = "play"
+	g.hs = {}
+	g.heat = 0.0
+	g.missions.cur = {}
+	g.debt = 1000.0
+	g.cash = 60.0
+	g.hud._head_t = 0.0
+	var ctx := {"auto": "Tuningowany gruz Dzięcioł Komfort", "n": 124, "kto": "Rodzice z wózkami i osoby na wózkach", "frakcja": "Bractwo Wiecznej Zapiekanki", "tytul": "Zaświadczenie o braku zaświadczeń", "kwota": "12 400",
+		"v": 143, "lim": 50, "dym": 4, "bron": "Granat z kiszonką", "pm": "2,14", "opinia": "Rozpoznawalny", "haslo": "SKARPETA DO SANDAŁA: LEGALNIE", "miejsce": "rondo na Rondo Meteorytu Bułtusk 1868", "gdzie": "ul. Adama Mickiewicza"}
+	var bad := []
+	var tall := 0.0
+	for h in ["blachara", "kukiryniarz"]:
+		g.hero = h
+		for reg in ["makow", "ostroleka"]:
+			g.world.region = reg
+			for k in P.STORIES:
+				for i in P.STORIES[k].size():
+					var s: Dictionary = P.compose(k, i, ctx)
+					for t in [s["h"], s["t"], s["x"], s["out"]]:
+						if t.contains("{") or t.contains("[") or t.contains("|"):
+							bad.append(k + ": " + t)
+					var L: Dictionary = Card.layout(g.hud, s, 580.0)
+					tall = maxf(tall, L["h"])
+					if L["h"] > 172.0 or L["H"].size() > 3:
+						bad.append("za dluga: %s%d (%d)" % [k, i, L["h"]])
+					if Card.layout(g.hud, s, 740.0, true)["h"] > 300.0:
+						bad.append("archiwum: %s%d" % [k, i])
+	g.world.region = "makow"
+	_check(bad.is_empty(), "notki sa kompletne i mieszcza sie na karcie, najwyzsza %d px z 540 %s" % [tall, "; ".join(bad.slice(0, 6))])
+	g.hero = "blachara"
+	_check((P.compose("dolek", 0)["t"] as String).contains("spędziła") and not (P.compose("dolek", 0)["t"] as String).contains("spędził "), "  odmiana przez rodzaj")
+	g.hero = "gruz"
+	_check(P.fill("{n#auto|auta|aut}", {"n": 22}) == "22 auta", "  odmiana przez liczbe")
+	# zdarzenie -> notka
+	P.paused = false
+	P.reset()
+	P._since = 99.0
+	var v = g.spawn_vehicle(1, g.player.pos + Vector2(3, 0), 0.0, "parked")
+	v.explode()
+	var t := 0.0
+	while P.cur.is_empty() and t < 20.0:
+		g._update(DT)
+		_heal()
+		g.heat = 0.0
+		g.state = "play"
+		t += DT
+	_check(not P.cur.is_empty() and P.cur["kind"] == "wybuch", "wybuch: po %.0f s pisze %s: %s" % [t, P.cur.get("out", ""), P.cur.get("h", "")])
+	P.dismiss()
+	for i in 30:
+		g._update(DT)
+	_check(P.cur.is_empty(), "  karta schowana na zyczenie")
+	# dluga gra: rozsadna czestotliwosc i bez powtorek
+	P.reset()
+	var got := []
+	var nr0 := int(g.hs["prasa_nr"])
+	g._dir_t = 1e9
+	g.crowd._t = 1e9
+	for i in int(900.0 / DT):
+		P.tick(DT)
+		if not P.cur.is_empty() and (got.is_empty() or got.back() != P.cur["h"]):
+			got.append(P.cur["h"])
+	var uniq := {}
+	for h in got:
+		uniq[h] = true
+	_check(got.size() >= 9 and got.size() <= 19 and uniq.size() >= got.size() - 2, "kwadrans spokoju: %d notek, roznych %d" % [got.size(), uniq.size()])
+	_check(g.hs["prasa"].size() <= P.KEEP and int(g.hs["prasa_nr"]) >= nr0 + got.size(), "  archiwum trzyma %d ostatnich" % g.hs["prasa"].size())
+	# progi: tylko nowe rekordy
+	g.hs.erase("prasa_m")
+	for k in g.stats:
+		g.stats[k] = 0
+	g.stats["ko"] = 9
+	P._miles()
+	P.pool.clear()
+	g.stats["ko"] = 10
+	P._miles()
+	_check(P.pool.size() == 1 and P.pool[0]["kind"] == "ko", "dziesiaty nokaut trafia do gazety")
+	P.pool.clear()
+	P._miles()
+	_check(P.pool.is_empty(), "  ale tylko raz")
+	# zapis i odczyt, tryby
+	var snap: Dictionary = JSON.parse_string(JSON.stringify(g._snapshot()))
+	g._restore(snap)
+	_check(g.hs["prasa"].size() > 3 and P.cur.is_empty() and int(g.hs["prasa_m"]["ko"]) == 10, "archiwum wraca z zapisu")
+	for i in g.hs["prasa"].size():
+		Card.layout(g.hud, g.hs["prasa"][i], 740.0, true)
+	g.state = "play"
+	P.cycle_mode()
+	_check(P.mode() == 1, "tryb rzadki")
+	P.cycle_mode()
+	P.hint("wybuch")
+	for i in int(200.0 / DT):
+		P.tick(DT)
+	_check(P.mode() == 2 and P.cur.is_empty() and P.pool.is_empty(), "wylaczona prasa milczy")
+	P.cycle_mode()
+	P.paused = true
+	g._dir_t = 0.0
+	g.crowd._t = 0.0

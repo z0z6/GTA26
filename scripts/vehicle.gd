@@ -2,16 +2,7 @@ extends Node3D
 ## Pojazd: jedna fizyka dla gracza, ruchu ulicznego, sluzb i uciekinierow. Jednostki: kafle (4,32 m), sekundy.
 ## mode: parked, traffic, player, chase (sluzby/frakcja), flee (cel zlecenia), block (blokada), wreck
 
-const Models := preload("res://scripts/models.gd")
-# [predkosc maks., przyspieszenie, przyczepnosc, skret, wytrzymalosc, masa, teren (1 = asfalt, >1 lepiej w polu)]
-const SPEC := [
-	[8.0, 4.2, 6.5, 3.2, 60, 0.6, 0.0], [10.5, 5.4, 7.0, 3.0, 80, 0.9, 0.0], [12.0, 6.0, 7.0, 2.8, 90, 1.0, 0.0],
-	[11.0, 5.4, 6.8, 2.7, 95, 1.1, 0.0], [11.0, 6.0, 7.0, 2.7, 130, 1.4, 0.8], [9.5, 4.4, 6.0, 2.4, 140, 1.7, 0.1],
-	[10.5, 5.2, 6.2, 2.6, 120, 1.4, 0.5], [8.0, 3.0, 5.5, 1.9, 230, 3.4, 0.0], [7.8, 2.7, 5.5, 1.6, 260, 4.0, 0.0],
-	[5.8, 4.2, 8.0, 2.8, 220, 2.4, 1.0], [13.0, 7.2, 8.0, 3.1, 130, 1.1, 0.1], [10.5, 5.8, 7.0, 3.1, 90, 0.8, 0.0],
-	[10.0, 5.0, 7.0, 2.2, 300, 3.0, 0.7],
-	[6.4, 5.6, 9.0, 4.0, 34, 0.25, 0.1], [4.6, 3.0, 9.0, 4.0, 30, 0.2, 0.55],
-]
+const Cars := preload("res://scripts/cars.gd")
 const ROLL := [1.0, 0.95, 0.9, 0.95, 0.62, 0.72, 0.42, 1.0, 1.0, 1.0, 1.0, 0.7, 1.0, 1.0, 1.0, 1.0]
 
 var game
@@ -25,6 +16,11 @@ var length := 1.0
 var width := 0.42
 var body := 1
 var car_name := ""
+var brand := -1                     # marka (cars.gd): razem z typem daje model
+var spec: Array = []                # osiagi tego modelu
+var star := ""                      # znany kierowca (notorious.gd)
+var rush := 1.0                     # > 1: jezdzi szybciej niz inni
+var _driver: Node3D                 # widoczny tylko w kabriolecie
 var mode := "parked"
 var fac := ""
 var hp := 80.0
@@ -58,7 +54,7 @@ func perp() -> Vector2:
 	return Vector2(-dir.y, dir.x)
 
 
-func setup(g, btype: int, p: Vector2, a: float, md: String, faction := "") -> void:
+func setup(g, btype: int, p: Vector2, a: float, md: String, faction := "", opt := {}) -> void:
 	game = g
 	world = g.world
 	body = btype
@@ -67,18 +63,25 @@ func setup(g, btype: int, p: Vector2, a: float, md: String, faction := "") -> vo
 	mode = md
 	fac = faction
 	var paint := Color(0, 0, 0, 0)
+	if opt.has("paint"):
+		paint = opt["paint"]
 	if faction != "":
 		paint = Color(game.Factions.info(faction).get("paint", "#808080"))
-	var m: Dictionary = Models.car(btype, game.rng, paint)
+	var m: Dictionary = Cars.build(btype, game.rng, paint, opt)
 	length = m["length"]
 	width = m["width"]
 	car_name = m["name"]
+	brand = m["brand"]
+	spec = m["spec"]
+	star = opt.get("star", "")
 	mesh_i = MeshInstance3D.new()
 	mesh_i.mesh = m["mesh"]
 	mesh_i.material_override = world.car_mat
 	mesh_i.scale = Vector3.ONE * float(m["scale"])
 	add_child(mesh_i)
-	hp = SPEC[body][4]
+	if body == 15:
+		_seat_driver()
+	hp = spec[4]
 	hp_max = hp
 	_sync()
 
@@ -87,6 +90,18 @@ func _sync() -> void:
 	dir = Vector2.from_angle(ang)
 	position = Vector3(pos.x, 0.0, pos.y)
 	rotation.y = atan2(-dir.x, -dir.y)
+
+
+## Kierowca w otwartym aucie: glowa i ramiona nad fotelem.
+func _seat_driver() -> void:
+	var m: Dictionary = game.Models.person("npc", game.rng)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m["mesh"]
+	mi.material_override = world.obj_mat
+	mi.scale = Vector3.ONE * float(m["scale"]) * 1.25 * game.ScaleCfg.PEOPLE
+	mi.position = Vector3(-width * 0.21, 0.02, length * 0.04)
+	add_child(mi)
+	_driver = mi
 
 
 func occupied() -> bool:
@@ -115,7 +130,7 @@ func _wall() -> Vector2:
 
 
 func physics(dt: float, thr: float, steer: float, hand: bool) -> void:
-	var sp: Array = SPEC[body]
+	var sp: Array = spec
 	_in_thr = thr
 	if stall > 0.0:
 		stall -= dt
@@ -237,11 +252,11 @@ func explode() -> void:
 
 
 func perp_push(imp: Vector2) -> void:
-	vel += imp / float(SPEC[body][5])
+	vel += imp / mass()
 
 
 func mass() -> float:
-	return SPEC[body][5]
+	return spec[5]
 
 
 # ------------------------------------------------------------------ prowadzenie
@@ -326,21 +341,25 @@ func _gap() -> float:
 			continue
 		if absf(rel.dot(s)) < (width + maxf(o.width, absf(o.dir.dot(s)) * o.length)) * 0.5 + 0.05:
 			best = minf(best, ahead - length * 0.5 - maxf(o.width, absf(o.dir.dot(dir)) * o.length) * 0.5)
-	var see := func(q: Vector2) -> void:
-		var rel := q - pos
-		var ahead := rel.dot(dir)
-		if ahead > 0.2 and ahead < 3.6 and absf(rel.dot(s)) < width * 0.5 + 0.14:
-			best = minf(best, ahead - length * 0.5 - 0.25)
 	if game.pcar == null:
-		see.call(game.player.pos)
+		best = minf(best, _see(game.player.pos))
 	for a in game.actors:
 		if a.state != "ko":
-			see.call(a.pos)
+			best = minf(best, _see(a.pos))
 	return best
+
+
+## Odleglosc zderzaka od czlowieka stojacego na torze jazdy (99 = nikogo).
+func _see(q: Vector2) -> float:
+	var rel := q - pos
+	var ahead := rel.dot(dir)
+	return ahead - length * 0.5 - 0.25 if ahead > 0.2 and ahead < 3.6 and absf(rel.dot(perp())) < width * 0.5 + 0.14 else 99.0
 
 
 func tick(dt: float) -> void:
 	honk_cd -= dt
+	if _driver != null:
+		_driver.visible = occupied()
 	if thrown > 0.0:
 		thrown -= dt
 	if burn > 0.0:
@@ -359,8 +378,8 @@ func tick(dt: float) -> void:
 		"player":
 			pass
 		"traffic":
-			var gap := minf(_gap(), game.roadlife.gate(self))
-			var want := minf(cruise, game.roadlife.pace(self))
+			var gap := minf(minf(_gap(), game.roadlife.gate(self)), game.notorious.gate(self))
+			var want := minf(minf(cruise * rush, game.roadlife.pace(self)), game.notorious.pace(self))
 			if game.rain > 0.3:
 				want *= 0.85
 			if gap < 2.6:
@@ -413,7 +432,7 @@ func _chase(dt: float) -> void:
 	if game.pcar != null and d < 1.9 and game.pcar.vel.length() < 0.8 and vel.length() < 1.5:
 		game.disembark(self)
 		return
-	var want: float = SPEC[body][0]
+	var want: float = spec[0]
 	if d < 9.0 and world.los(pos, tp):
 		var lead := Vector2.ZERO
 		if game.pcar != null:

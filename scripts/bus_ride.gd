@@ -3,7 +3,7 @@ extends Node3D
 ## Teren przy drodze jest uproszczony: las, pola, zabudowa i woda pochodza z mapy (probka co 100 m po obu stronach).
 
 const MeshBuilder := preload("res://scripts/mesh_builder.gd")
-const Models := preload("res://scripts/models.gd")
+const Cars := preload("res://scripts/cars.gd")
 const FONT: Font = preload("res://fonts/Anton-Regular.ttf")
 const OX := -30000.0                # daleko od mapy miasta
 const SPEED := 26.0                 # kafli na sekunde
@@ -217,10 +217,10 @@ func _build(L: String, R: String) -> void:
 	for q in refs:
 		_board(q[0], clampf(q[1] + 0.012, 0.02, 0.98), Color("#c8372d") if not String(q[0]).is_valid_int() or int(q[0]) < 100 else Color("#ffc20e"), Color.WHITE if not String(q[0]).is_valid_int() or int(q[0]) < 100 else Color("#15181c"), -1.0)
 	_board(game.CITY[to_id][0], 0.95, Color("#0b6b43"), Color.WHITE)
-	var m: Dictionary = Models.car(8, rng, Color("#e8b41f"))
+	var m: Dictionary = Cars.build(8, rng, Color("#e8b41f"))
 	_bus = _veh(m)
 	for i in 7:
-		var c := _veh(Models.car([1, 2, 3, 5, 7, 0, 9][i], rng))
+		var c := _veh(Cars.build([[1, 23], [2, 20], [3, 21], [5, 27, 39], [7, 29, 32], [0, 22], [9, 37]][i].pick_random(), rng))
 		_cars.append({"n": c, "s": 40.0 + i * 75.0, "v": -14.0 - rng.randf() * 5.0})
 
 

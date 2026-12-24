@@ -1,18 +1,14 @@
 extends RefCounted
-## Proceduralne modele: ludzie (z animowanymi konczynami), samochody, drzewa, latarnie, przedmioty.
+## Proceduralne modele: ludzie (z animowanymi konczynami), drzewa, latarnie, przedmioty. Samochody sa w cars.gd.
 ## Konwencja: model patrzy w kierunku -Z, poczatek ukladu na ziemi, jednostka = kafel.
 
 const MeshBuilder := preload("res://scripts/mesh_builder.gd")
-const ScaleCfg := preload("res://scripts/scale_cfg.gd")
+const Cars := preload("res://scripts/cars.gd")
 
 const SKINS := ["#f0c8a0", "#e6b48c", "#d49a72", "#b87a56", "#8a5a3c", "#f4d6b8"]
 const HAIRS := ["#1d1a17", "#3a2a1e", "#5a3a22", "#8a6a3a", "#b8a070", "#8c8c8c", "#c9c2b0"]
 const TOPS := ["#c0392b", "#2f6fb5", "#3d8b5a", "#e0b43a", "#7a4aa0", "#d9d4c8", "#4a5560", "#e08a3a", "#2c3e50", "#b05a7a"]
 const BOTTOMS := ["#2b3a55", "#3a3a3d", "#5a4a3a", "#6b7078", "#2f4a3a", "#8a8070"]
-const CAR_COLORS := ["#c43c3c", "#3c6ec4", "#e0c33a", "#d8d8d0", "#2b2f33", "#7a7d80", "#3caa6a",
-	"#8a4a2a", "#e8761f", "#5a3b8a", "#9fb4c4", "#a8a090", "#6b1f2a"]
-const BRANDS := ["Kormoran", "Zefir", "Bursztyn", "Mazur", "Orlik", "Żmija", "Bałtyk", "Jantar", "Wiarus", "Kaszub"]
-const BODY_NAMES := ["Mikrus", "Hatchback", "Sedan", "Kombi", "Terenówka", "Furgon", "Pickup", "Ciężarówka", "Autobus", "Traktor", "Radiowóz", "Wóz straży", "Opancerzony", "Hulajnoga", "Rower"]
 ## Wyglad czlonkow frakcji: gora, dol, stroj (0 kurtka, 2 garnitur, 3 szata), czapka, dodatek, skala, szerokosc, kolor akcentu.
 ## Bohaterowie: skora, wlosy, gora, dol, stroj, wlosy/czapka, kolor czapki, dodatek, skala, szerokosc, okulary.
 const HEROES := {
@@ -37,16 +33,6 @@ const LOOKS := {
 	"prewencja": ["#22262c", "#1a1d22", 0, 6, 10, 1.08, 1.25, "#4f7dff"],
 	"wor": ["#55603a", "#434b2e", 0, 13, 3, 1.08, 1.18, "#8a2a2a"],
 }
-# dlugosc, szerokosc, dlugosc maski, dlugosc kabiny (w kaflach)
-const CAR_DIMS := [
-	[1.10, 0.56, 0.26, 0.50], [1.25, 0.62, 0.30, 0.62], [1.55, 0.66, 0.38, 0.62], [1.62, 0.66, 0.36, 0.86],
-	[1.50, 0.72, 0.34, 0.80], [1.70, 0.70, 0.28, 1.10], [1.65, 0.70, 0.36, 0.44], [2.30, 0.76, 0.40, 0.34],
-	[2.90, 0.80, 0.0, 0.0], [1.30, 0.66, 0.5, 0.4], [1.55, 0.66, 0.38, 0.62], [1.25, 0.62, 0.30, 0.62], [2.0, 0.86, 0.4, 0.6], [0.42, 0.16, 0.1, 0.1], [0.56, 0.16, 0.1, 0.1],
-]
-# realna dlugosc nadwozia w metrach (Mikrus jak Maluch, osobowe jak typowe kompakty, autobus miejski 12 m);
-# model jest skalowany jednolicie, zeby miec te dlugosc (scale_cfg.gd → REAL_CARS)
-const CAR_REAL_M := [3.1, 3.9, 4.6, 4.7, 4.5, 5.4, 5.3, 8.5, 12.0, 4.2, 4.7, 4.0, 6.6, 1.25, 1.75]
-
 
 static func _c(h: String, a: float = 1.0) -> Color:
 	var c := Color.html(h)
@@ -59,8 +45,8 @@ static func _tone(c: Color, f: float) -> Color:
 
 
 # ---------------------------------------------------------------- ludzie
-## kind: player, wind, chw, kon, kom, npc. Zwraca {mesh, scale, name}.
-static func person(kind: String, rng: RandomNumberGenerator, boss := false) -> Dictionary:
+## kind: player, wind, chw, kon, kom, npc, postac z HEROES albo "star" z wygladem w look (notorious.gd). Zwraca {mesh, scale, name}.
+static func person(kind: String, rng: RandomNumberGenerator, boss := false, look := []) -> Dictionary:
 	var mb := MeshBuilder.new()
 	mb.soft = 0.36
 	var skin := _c(SKINS[rng.randi() % SKINS.size()])
@@ -84,8 +70,8 @@ static func person(kind: String, rng: RandomNumberGenerator, boss := false) -> D
 		sc = L[5] * rng.randf_range(0.97, 1.03) * (1.28 if boss else 1.0); width = L[6]; accent = _c(L[7])
 		if kind == "krasnale":
 			hair = _c("#f2f0ea")
-	if HEROES.has(kind):
-		var H: Array = HEROES[kind]
+	var H: Array = HEROES.get(kind, look)
+	if not H.is_empty():
 		skin = _c(SKINS[H[0]]); hair = _c(H[1]); top = _c(H[2]); bottom = _c(H[3]); outfit = H[4]; hair_style = H[5]; cap_col = _c(H[6]); accent = cap_col
 		accessory = H[7]; sc = H[8]; width = H[9]; glasses = H[10]; nm = "Gracz"
 	match kind:
@@ -246,149 +232,14 @@ static func person(kind: String, rng: RandomNumberGenerator, boss := false) -> D
 		9:
 			mb.box(Vector3(0.18, 0.40, -0.14), Vector3(0.09, 0.09, 0.13), _c("#e8e4da"), 4.0)            # megafon
 			mb.box(Vector3(0.18, 0.40, -0.215), Vector3(0.14, 0.14, 0.03), _c("#c0392b"), 4.0)
+		11:                                                          # ulotki i rozeta w kolorze komitetu
+			mb.box(Vector3(0.19, 0.30, -0.10), Vector3(0.12, 0.05, 0.17), _c("#f4f1e6"), 4.0)
+			mb.box(Vector3(0.19, 0.327, -0.10), Vector3(0.10, 0.006, 0.06), cap_col, 4.0)
+			mb.sphere(Vector3(-0.07, 0.47, -0.095), Vector3(0.04, 0.04, 0.02), cap_col, 0.0, 8, 4)
+			mb.box(Vector3(0, 0.535, 0), Vector3(0.05, 0.012, 0.17), cap_col)
 		10:
 			mb.box(Vector3(-0.10, 0.36, -0.17), Vector3(0.22, 0.34, 0.02), _c("#9fb8c8"))                # tarcza
 	return {"mesh": mb.to_mesh(), "scale": sc, "name": nm}
-
-
-# ---------------------------------------------------------------- samochody
-static func car(body_type: int, rng: RandomNumberGenerator, paint := Color(0, 0, 0, 0)) -> Dictionary:
-	var d: Array = CAR_DIMS[body_type]
-	var L: float = d[0]
-	var W: float = d[1]
-	var hood: float = d[2]
-	var cabin: float = d[3]
-	var col := _c(CAR_COLORS[rng.randi() % CAR_COLORS.size()])
-	if body_type == 8:
-		col = _c(["#e8e4da", "#d9d4c8", "#c43c3c", "#3c6ec4"][rng.randi() % 4])
-	if paint.a > 0.0:
-		col = paint
-	elif body_type == 9:
-		col = _c(["#c0392b", "#3f7a35", "#2f6fb5"][rng.randi() % 3])
-	if body_type == 10:
-		col = _c("#dfe3e8")
-	elif body_type == 11:
-		col = _c("#e9e7dc")
-	elif body_type == 12:
-		col = _c("#55603a")
-	var glass := _c("#26333f", 0.88)       # alfa 0,88 = szyba (object.gdshader)
-	var dark := _c("#17181a")
-	var roofc := col if rng.randf() > 0.2 else _tone(col, 0.82)
-	var mb := MeshBuilder.new()
-	mb.soft = 0.17
-	var zf := -L * 0.5
-	var zb := L * 0.5
-	var hw := W * 0.5
-	if body_type >= 13:                                          # hulajnoga i rower: kolo, rama, kierownica
-		mb.soft = 0.0
-		var fr := _c("#23272f") if body_type == 13 else _c(["#c43c3c", "#2f6fb5", "#3d8b5a", "#e0a43a"][rng.randi() % 4])
-		var wr := 0.055 if body_type == 13 else 0.12
-		for zz in [zf + wr, zb - wr]:
-			mb.box(Vector3(0, wr, zz), Vector3(0.025, wr * 2.0, wr * 1.4), dark)
-			mb.box(Vector3(0, wr, zz), Vector3(0.028, wr * 1.4, wr * 2.0), dark)
-		mb.box(Vector3(0, 0.07 if body_type == 13 else 0.20, 0.01), Vector3(0.09 if body_type == 13 else 0.03, 0.025, L * 0.66), fr)
-		if body_type == 13:
-			mb.box(Vector3(0, 0.086, 0.01), Vector3(0.07, 0.006, L * 0.5), _c("#d6f03a"))
-		else:
-			mb.box(Vector3(0, 0.30, zb - 0.18), Vector3(0.07, 0.03, 0.12), dark)
-			mb.box(Vector3(0, 0.25, zb - 0.18), Vector3(0.025, 0.1, 0.025), fr)
-		mb.box(Vector3(0, 0.22, zf + 0.05), Vector3(0.022, 0.32, 0.022), fr)
-		mb.box(Vector3(0, 0.37, zf + 0.06), Vector3(0.24, 0.025, 0.025), dark)
-		mb.box(Vector3(0, 0.34, zf + 0.03), Vector3(0.05, 0.04, 0.03), _c("#fff2b0", 0.5))
-		mb.box(Vector3(0, 0.12, zb - 0.01), Vector3(0.05, 0.03, 0.02), _c("#d02020", 0.5))
-		var kk := ScaleCfg.m(CAR_REAL_M[body_type]) / L
-		return {"mesh": mb.to_mesh(), "length": L * kk, "width": W * kk, "scale": kk, "name": BODY_NAMES[body_type]}
-	# kola
-	for sx in [-1.0, 1.0]:
-		for zz in [zf + L * 0.20, zb - L * 0.20]:
-			mb.box(Vector3(sx * (hw - 0.02), 0.085, zz), Vector3(0.10, 0.17, 0.21), dark)
-	if body_type == 9:
-		# traktor: waska maska, kabina z tylu, duze tylne kola
-		mb.box(Vector3(0, 0.30, zf + 0.36), Vector3(W * 0.42, 0.22, 0.72), col)
-		mb.box(Vector3(0, 0.26, zb - 0.32), Vector3(W * 0.55, 0.26, 0.55), col)
-		mb.frustum(0.40, 0.74, [-0.21, 0.21, zb - 0.58, zb - 0.10], [-0.18, 0.18, zb - 0.54, zb - 0.14], glass, _tone(col, 1.1))
-		mb.cylinder_y(Vector3(0.09, 0.50, zf + 0.34), 0.022, 0.26, dark, 0.0, 6)
-		for sx in [-1.0, 1.0]:
-			mb.box(Vector3(sx * (hw - 0.06), 0.19, zb - 0.30), Vector3(0.13, 0.38, 0.42), dark)
-			mb.box(Vector3(sx * (hw - 0.06), 0.19, zb - 0.30), Vector3(0.135, 0.14, 0.16), _c("#e0c33a"))
-	elif body_type == 12:
-		mb.box(Vector3(0, 0.32, 0), Vector3(W, 0.36, L), col)
-		mb.frustum(0.50, 0.72, [-hw + 0.04, hw - 0.04, zf + 0.35, zb - 0.25], [-hw + 0.12, hw - 0.12, zf + 0.5, zb - 0.35], _tone(col, 0.85), _tone(col, 1.12))
-		mb.box(Vector3(0, 0.55, zf + 0.40), Vector3(W * 0.62, 0.09, 0.03), glass)
-		mb.cylinder_y(Vector3(0, 0.78, 0.1), 0.15, 0.10, _tone(col, 0.7), 0.0, 10)
-		mb.box(Vector3(0, 0.79, -0.2), Vector3(0.05, 0.05, 0.4), dark)
-	elif body_type == 8:
-		# autobus: dlugie, wysokie nadwozie z pasem okien
-		mb.box(Vector3(0, 0.40, 0), Vector3(W, 0.52, L), col, 0.0, roofc)
-		for sx in [-1.0, 1.0]:
-			mb.box(Vector3(sx * (hw + 0.002), 0.50, 0.05), Vector3(0.012, 0.18, L * 0.86), glass)
-		mb.box(Vector3(0, 0.50, zf - 0.002), Vector3(W * 0.88, 0.2, 0.012), glass)
-		mb.box(Vector3(0, 0.67, 0.2), Vector3(0.32, 0.06, 0.5), _tone(roofc, 0.85))
-	elif body_type == 7:
-		# ciezarowka: kabina + skrzynia
-		mb.box(Vector3(0, 0.25, zf + 0.32), Vector3(W, 0.30, 0.62), col)
-		mb.frustum(0.38, 0.68, [-hw + 0.02, hw - 0.02, zf + 0.04, zf + 0.60], [-hw + 0.07, hw - 0.07, zf + 0.12, zf + 0.54], glass, roofc)
-		var cargo := _c(["#d9d4c8", "#e8e4da", "#8a9aa8", "#c9b27a"][rng.randi() % 4])
-		mb.box(Vector3(0, 0.46, zb - 0.78), Vector3(W + 0.02, 0.62, 1.52), cargo, 0.0, _tone(cargo, 1.05))
-		mb.box(Vector3(0, 0.12, 0.2), Vector3(W * 0.7, 0.08, L * 0.9), dark)
-	elif body_type == 6:
-		# pickup: kabina z przodu, skrzynia otwarta
-		mb.box(Vector3(0, 0.22, zf + 0.5), Vector3(W, 0.22, 1.0), col)
-		mb.frustum(0.33, 0.58, [-hw + 0.03, hw - 0.03, zf + hood, zf + hood + cabin + 0.1], [-hw + 0.08, hw - 0.08, zf + hood + 0.1, zf + hood + cabin - 0.04], glass, roofc)
-		mb.box(Vector3(0, 0.30, zb - 0.38), Vector3(W, 0.16, 0.76), _tone(col, 0.9))
-		mb.box(Vector3(0, 0.385, zb - 0.38), Vector3(W - 0.14, 0.02, 0.62), _c("#3a3631"))
-	elif body_type == 5:
-		# furgon: wysoki, jednobryłowy
-		mb.box(Vector3(0, 0.40, 0), Vector3(W, 0.46, L), col, 0.0, roofc)
-		mb.frustum(0.52, 0.64, [-hw + 0.01, hw - 0.01, zf, zf + 0.34], [-hw + 0.03, hw - 0.03, zf + 0.1, zf + 0.32], glass, glass)
-		for sx in [-1.0, 1.0]:
-			mb.box(Vector3(sx * (hw + 0.002), 0.50, zf + 0.22), Vector3(0.012, 0.14, 0.3), glass)
-	else:
-		# osobowe: korpus + kabina
-		var bh := 0.26 if body_type != 4 else 0.32
-		var bt := {10: 2, 11: 1}.get(body_type, body_type) as int
-		mb.box(Vector3(0, 0.13 + bh * 0.5, 0), Vector3(W, bh, L), col)
-		var cz0 := zf + hood
-		var cz1 := cz0 + cabin
-		if body_type == 4:
-			mb.frustum(0.34, 0.62, [-hw + 0.02, hw - 0.02, cz0 - 0.05, cz1], [-hw + 0.08, hw - 0.08, cz0 + 0.1, cz1 - 0.04], glass, roofc)
-		elif bt == 3 or bt == 1 or bt == 0:
-			mb.frustum(0.36, 0.58, [-hw + 0.03, hw - 0.03, cz0, cz1], [-hw + 0.08, hw - 0.08, cz0 + 0.12, cz1 - 0.03], glass, roofc)
-		else:
-			mb.frustum(0.36, 0.57, [-hw + 0.03, hw - 0.03, cz0, cz1], [-hw + 0.08, hw - 0.08, cz0 + 0.14, cz1 - 0.16], glass, roofc)
-		# pasek / dodatki
-		var r := rng.randf()
-		if body_type >= 10:
-			var stripe := _c("#1f55b5") if body_type == 10 else _c("#6d8f2f")
-			for sx in [-1.0, 1.0]:
-				mb.box(Vector3(sx * (hw + 0.003), 0.27, 0), Vector3(0.01, 0.08, L * 0.94), stripe)
-			mb.box(Vector3(0, 0.395, zf + hood * 0.5), Vector3(W * 0.7, 0.006, hood * 0.7), stripe)
-			mb.box(Vector3(0, 0.605, (cz0 + cz1) * 0.5), Vector3(W * 0.62, 0.05, 0.10), _c("#2f6bff" if body_type == 10 else "#ffb020", 0.5))
-		elif r < 0.15:
-			var sc := _tone(col, 0.55) if col.get_luminance() > 0.4 else _c("#e8e4da")
-			mb.box(Vector3(0, 0.395, 0), Vector3(0.09, 0.006, L * 0.98), sc)
-		elif r < 0.30 and (body_type == 3 or body_type == 4):
-			mb.box(Vector3(0, 0.595, (cz0 + cz1) * 0.5), Vector3(W * 0.66, 0.025, cabin * 0.8), dark)
-		elif r < 0.36 and body_type == 2:
-			mb.box(Vector3(0, 0.60, (cz0 + cz1) * 0.5), Vector3(0.18, 0.05, 0.10), _c("#f2c200", 0.5))
-	if body_type < 7 or body_type == 10 or body_type == 11:            # lusterka, listwy, tablica, rysy maski i drzwi
-		var line := _tone(col, 0.62)
-		for sx in [-1.0, 1.0]:
-			mb.box(Vector3(sx * (hw + 0.035), 0.36, zf + maxf(hood, 0.26) + 0.10), Vector3(0.07, 0.045, 0.05), dark)
-			mb.quad(Vector3(sx * hw * 0.70, 0.3935, zf + 0.06), Vector3(sx * hw * 0.70 + 0.008, 0.3935, zf + 0.06), Vector3(sx * hw * 0.80 + 0.008, 0.3935, zf + hood), Vector3(sx * hw * 0.80, 0.3935, zf + hood), line, Vector3.UP)
-		mb.box(Vector3(0, 0.17, zb + 0.032), Vector3(0.16, 0.045, 0.006), _c("#eeeeea"))
-		mb.box(Vector3(0, 0.21, zf - 0.006), Vector3(W * 0.44, 0.06, 0.02), dark)
-	# swiatla i zderzaki
-	for sx in [-1.0, 1.0]:
-		mb.box(Vector3(sx * (hw - 0.11), 0.26, zf - 0.004), Vector3(0.10, 0.05, 0.02), _c("#fff2b0", 0.5))
-		mb.box(Vector3(sx * (hw - 0.10), 0.27, zb + 0.004), Vector3(0.10, 0.05, 0.02), _c("#d02020", 0.5))
-	mb.box(Vector3(0, 0.15, zf - 0.01), Vector3(W + 0.01, 0.07, 0.04), dark)
-	mb.box(Vector3(0, 0.15, zb + 0.01), Vector3(W + 0.01, 0.07, 0.04), dark)
-	var k := 1.0
-	if ScaleCfg.REAL_CARS:
-		k = ScaleCfg.m(CAR_REAL_M[body_type]) / L
-	return {"mesh": mb.to_mesh(), "length": L * k, "width": W * k, "scale": k,
-		"name": "%s %s" % [BRANDS[rng.randi() % BRANDS.size()], BODY_NAMES[body_type]]}
 
 
 # ---------------------------------------------------------------- otoczenie
@@ -462,7 +313,7 @@ static func op(kind: String) -> ArrayMesh:
 			for q in [[0.0, 0.0, 0.16], [0.07, 0.04, 0.10], [-0.06, 0.05, 0.08]]:
 				mb.frustum(0.0, q[2], [q[0] - 0.035, q[0] + 0.035, q[1] - 0.035, q[1] + 0.035], [q[0] - 0.008, q[0] + 0.008, q[1] - 0.008, q[1] + 0.008], _c("#8ff0ff", 0.5), _c("#d8fbff", 0.5))
 		"rower":
-			return car(14, RandomNumberGenerator.new())["mesh"]
+			return Cars.build(14, RandomNumberGenerator.new())["mesh"]
 		"golab":
 			mb.sphere(Vector3(0, 0.08, 0), Vector3(0.06, 0.06, 0.10), _c("#8f9ab0"), 0.0, 8, 5)
 			mb.sphere(Vector3(0, 0.15, -0.09), Vector3(0.035, 0.035, 0.035), _c("#5a7a72"), 0.0, 7, 5)
