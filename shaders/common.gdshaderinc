@@ -58,7 +58,60 @@ vec3 apply_night(vec3 col, vec2 p) {
 	if (night <= 0.001) return col;
 	return col * (night_ambient(night) + light_rgb(p) * lamps_on(night));
 }
-vec3 to_lin(vec3 c) { return c; }
+// Koncowa korekta obrazu, wspolna dla calego swiata: lekki kontrast i nasycenie jak na zdjeciu.
+vec3 to_lin(vec3 c) {
+	c = mix(c, c * c * (3.0 - 2.0 * min(c, vec3(1.0))), 0.20 * (1.0 - night));
+	return max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.08), vec3(0.0));
+}
+
+// ---------------------------------------------------------------- slonce i niebo (mapa slonca: scripts/sunmap.gd)
+global uniform sampler2D g_sun_tex : filter_nearest, repeat_disable;
+global uniform float g_sun_on;                // 0 bez mapy cieni, 1 mala mapa, 2 pelna jakosc
+global uniform vec3 g_sun_dir;
+global uniform vec3 g_sun_o;
+global uniform vec3 g_sun_u;
+global uniform vec3 g_sun_v;
+global uniform vec2 g_sun_px;
+global uniform float g_sun_range;
+const vec3 SUN_COL = vec3(0.76, 0.69, 0.57);
+const vec3 SKY_COL = vec3(0.40, 0.455, 0.545);
+
+float sun_lit(ivec2 t, float d) {
+	vec2 c = texelFetch(g_sun_tex, t, 0).rg;
+	return step((floor(c.r * 255.0 + 0.5) + c.g) / 255.0, d);    // zaokraglenie: bufor ma 8 albo 10 bitow na kanal
+}
+// Ile slonca dociera do punktu swiata p o normalnej n: 1 = pelne slonce, 0 = cien. Krawedz jest miekka (sredni filtr z 9 albo 4 pol).
+float sun_vis(vec3 p, vec3 n) {
+	if (g_sun_on < 0.5) return 1.0;
+	vec3 q = p + n * 0.022 + g_sun_dir * 0.018 - g_sun_o;
+	vec2 uv = vec2(dot(q, g_sun_u), dot(q, g_sun_v)) + 0.5;
+	if (min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)) < 0.004) return 1.0;
+	float d = dot(q, g_sun_dir) / g_sun_range + 0.5;
+	vec2 st = uv * g_sun_px - 0.5;
+	ivec2 b = ivec2(floor(st));
+	vec2 f = fract(st);
+	float s = 0.0;
+	if (g_sun_on > 1.5) {
+		vec4 wx = vec4(1.0 - f.x, 1.0, 1.0, f.x);
+		vec4 wy = vec4(1.0 - f.y, 1.0, 1.0, f.y);
+		for (int j = 0; j < 4; j++)
+			for (int i = 0; i < 4; i++)
+				s += sun_lit(b + ivec2(i - 1, j - 1), d) * wx[i] * wy[j];
+		s /= 9.0;
+	} else {
+		s = mix(mix(sun_lit(b, d), sun_lit(b + ivec2(1, 0), d), f.x), mix(sun_lit(b + ivec2(0, 1), d), sun_lit(b + ivec2(1, 1), d), f.x), f.y);
+	}
+	return mix(1.0, s, 1.0 - smoothstep(0.1, 0.78, night));
+}
+// Cieple slonce i chlodne niebo. Plaski teren w sloncu wychodzi ok. 1.0, w cieniu niebieskawe 0.4.
+vec3 day_light(vec3 n, float vis) {
+	float ndl = clamp(dot(n, g_sun_dir), 0.0, 1.0) / max(g_sun_dir.y, 0.5);
+	float low = 1.0 - smoothstep(0.5, 0.8, g_sun_dir.y);
+	vec3 sun = SUN_COL * mix(vec3(1.0), vec3(1.08, 0.94, 0.76), low);
+	vec3 day = sun * min(ndl, 1.45) * vis + SKY_COL * (0.66 + 0.34 * n.y);
+	return night < 0.05 ? day : mix(day, vec3(0.74 + 0.30 * n.y - 0.10 * (n.x + n.z)), smoothstep(0.3, 0.85, night));      // noca nie ma slonca: miekkie swiatlo z gory
+}
+vec3 sun_ground(vec2 p) { return day_light(vec3(0.0, 1.0, 0.0), sun_vis(vec3(p.x, 0.02, p.y), vec3(0.0, 1.0, 0.0))); }
 
 // reach = jak mocno swiatla z poziomu ulicy docieraja do tej powierzchni (1 = parter, 0.2 = dach).
 vec3 apply_night_bld(vec3 col, vec2 p, float glow, float reach) {

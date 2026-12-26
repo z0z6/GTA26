@@ -48,6 +48,7 @@ func dress(hero: String) -> void:
 	rng.seed = 7
 	var d: Dictionary = Models.person(hero if Models.HEROES.has(hero) else "player", rng)
 	ch.mesh_i.mesh = d["mesh"]
+	preload("res://scripts/sunmap.gd").remesh(ch.mesh_i)
 	ch.base_scale = d["scale"]
 	ch.scale = Vector3.ONE * float(d["scale"]) * 1.25 * ScaleCfg.PEOPLE
 

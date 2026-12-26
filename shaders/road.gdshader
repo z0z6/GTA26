@@ -100,6 +100,6 @@ void fragment() {
 	vec2 sdir = normalize(vec2(0.6, 0.45));
 	float sh = 0.0;
 	for (int i = 1; i <= 3; i++) sh += texture(covtex, (p - sdir * float(i) * 0.22 - win_o) / G_WIN).r;
-	col *= 1.0 - 0.26 * clamp(sh / 3.0, 0.0, 1.0);
-	ALBEDO = to_lin(wet_surface(col, p, road, wetness, TIME));
+	col *= 1.0 - (g_sun_on > 0.5 ? 0.10 : 0.26) * clamp(sh / 3.0, 0.0, 1.0);
+	ALBEDO = to_lin(wet_surface(col * sun_ground(p), p, road, wetness, TIME));
 }

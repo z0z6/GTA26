@@ -19,6 +19,7 @@ const MeshBuilder := preload("res://scripts/mesh_builder.gd")
 const LightMapScript := preload("res://scripts/lightmap.gd")
 const ScaleCfg := preload("res://scripts/scale_cfg.gd")
 const PostFxScript := preload("res://scripts/postfx.gd")
+const SunMapScript := preload("res://scripts/sunmap.gd")
 const CrowdScript := preload("res://scripts/crowd.gd")
 const EventsScript := preload("res://scripts/events.gd")
 const BusRideScript := preload("res://scripts/bus_ride.gd")
@@ -47,6 +48,7 @@ var rng := RandomNumberGenerator.new()
 var world
 var lights
 var postfx
+var sun                              # mapa slonca (cienie), scripts/sunmap.gd
 var fx
 var flow
 var combat
@@ -134,6 +136,7 @@ var _hud_t := 0.0
 var _save_t := 30.0
 var _crate_t := 0.0
 var _shadow_mm: MultiMesh
+var _shadow_mat: ShaderMaterial
 var _lamp_t := 0.0
 var _lamp_cache: Array = []
 var _frames := 0
@@ -194,6 +197,10 @@ func _ready() -> void:
 		rep[f] = 0.0
 	lights = LightMapScript.new()
 	add_child(lights)
+	sun = SunMapScript.new()
+	add_child(sun)
+	if _shot == "" and _demo == "" and _autoplay <= 0.0:
+		sun.load_mode(OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"))
 	postfx = PostFxScript.new()
 	add_child(postfx)
 	fx = EffectsScript.new()
@@ -253,6 +260,7 @@ func _ready() -> void:
 	cam = Camera3D.new()
 	cam.near = 1.0
 	cam.far = 160.0
+	cam.cull_mask &= ~SunMapScript.LAYER
 	cam.rotation_degrees = Vector3(-90, 0, 0)
 	cam_pos = player.pos
 	cam.position = Vector3(cam_pos.x, CAM_HEIGHT, cam_pos.y)
@@ -514,6 +522,7 @@ func _build_shadow_layer() -> void:
 	mmi.multimesh = _shadow_mm
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADOW_SHADER
+	_shadow_mat = mat
 	mmi.material_override = mat
 	mmi.custom_aabb = AABB(Vector3(-20000, -1, -20000), Vector3(60000, 2, 60000))
 	add_child(mmi)
@@ -1523,6 +1532,8 @@ func _bus_tick(dt: float) -> void:
 	world.set_night(night_cur)
 	fade = maxf(0.0, fade - dt * 1.2)
 	ride.tick(dt)
+	sun.pause()
+	postfx.set_sun(cam, false, night_cur)
 	sfx.engine_rpm(0.55 + 0.1 * sin(time * 0.7), 0.5)
 	time += dt
 	if ride.done():
@@ -1709,6 +1720,7 @@ func _garage() -> void:
 	var paint := Color.html(Cars.COLORS[rng.randi() % Cars.COLORS.size()]) if Cars.info(pcar.body)["c"] != "slu" else Color(0, 0, 0, 0)
 	var m: Dictionary = Cars.build(pcar.body, rng, paint, {"brand": pcar.brand})
 	pcar.mesh_i.mesh = m["mesh"]
+	SunMapScript.remesh(pcar.mesh_i)
 	heat = 0.0
 	fade = 1.0
 	sfx.play("spray")
@@ -2526,7 +2538,9 @@ func _quality(delta: float) -> void:
 	if _slow_t > 2.5 and time > 3.0:
 		_slow_t = 0.0
 		var vp := get_viewport()
-		if vp.scaling_3d_scale > 0.5:
+		if sun.mode < 0 and (sun.level == 2 or sun.level == 1 and vp.scaling_3d_scale < 0.7):
+			sun.set_level(sun.level - 1)              # najpierw lzejsze cienie, potem nizsza rozdzielczosc
+		elif vp.scaling_3d_scale > 0.5:
 			vp.scaling_3d_scale = maxf(0.5, vp.scaling_3d_scale - 0.15)
 		elif vp.msaa_3d != Viewport.MSAA_DISABLED:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
@@ -2601,6 +2615,7 @@ func _update(dt: float) -> void:
 	_update_camera(dt)
 	_update_lights(dt)
 	_update_shadows()
+	_update_sun()
 	world.update_chunks(cam_pos, 4.0)
 	world.tree_mat.set_shader_parameter("fade_pos", Vector3(player_pos().x, 0, player_pos().y))
 
@@ -2771,8 +2786,19 @@ func _update_lights(dt: float) -> void:
 	lights.end()
 
 
+func _update_sun() -> void:
+	var s := get_viewport().get_visible_rect().size
+	sun.update(cam_pos, view_h, s.x / maxf(s.y, 1.0), clock * 24.0, night_cur)
+	if sun.level > 0:
+		cam.cull_mask &= ~WorldScript.OLD_SHADOWS
+	else:
+		cam.cull_mask |= WorldScript.OLD_SHADOWS
+	postfx.set_sun(cam, sun.level > 1 and state != "bus", night_cur)
+
+
 func _update_shadows() -> void:
 	var i := 0
+	var off := 0.065 if sun.level == 0 else 0.0
 	var P := ScaleCfg.PEOPLE
 	var list := []
 	if pcar == null:
@@ -2790,9 +2816,10 @@ func _update_shadows() -> void:
 		if i >= 420:
 			break
 		var p: Vector2 = q[0]
-		_shadow_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[3]) * Basis.from_scale(Vector3(q[1], 1.0, q[2])), Vector3(p.x + 0.07, 0.060, p.y + 0.06)))
+		_shadow_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[3]) * Basis.from_scale(Vector3(q[1], 1.0, q[2])), Vector3(p.x + off, 0.060, p.y + off)))
 		i += 1
 	_shadow_mm.visible_instance_count = i
+	_shadow_mat.set_shader_parameter("strength", 0.38 if sun.level == 0 else 0.20)      # z mapa slonca zostaje tylko plama styku z ziemia
 
 
 # ------------------------------------------------------------------ zapis

@@ -21,6 +21,7 @@ func setup(mesh: Mesh, sc: float, tint: Color = Color.WHITE) -> void:
 	mat = ShaderMaterial.new()
 	mat.shader = OBJECT_SHADER
 	mat.set_shader_parameter("tint", tint)
+	mat.set_shader_parameter("phase", 0.0)
 	mesh_i.material_override = mat
 	add_child(mesh_i)
 	scale = Vector3.ONE * sc * 1.25 * ScaleCfg.PEOPLE
@@ -31,6 +32,10 @@ func animate(speed: float, delta: float) -> void:
 	gait = lerpf(gait, clampf(speed / 3.2, 0.0, 1.0), minf(1.0, 12.0 * delta))
 	phase += delta * (3.0 + speed * 1.9)
 	mat.set_shader_parameter("phase", phase)
+	var sun: ShaderMaterial = mesh_i.get_meta("sun") if mesh_i.has_meta("sun") else null       # blizniak rzucajacy cien (sunmap.gd)
+	if sun != null:
+		sun.set_shader_parameter("phase", phase)
+		sun.set_shader_parameter("swing", _last_swing)
 	var sw := snappedf(0.95 * gait, 0.02)
 	if sw != _last_swing:
 		mat.set_shader_parameter("swing", sw)

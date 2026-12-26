@@ -6,6 +6,7 @@ render_mode unshaded, depth_draw_opaque, cull_disabled;
 //   0.0 sciana, 0.34 dach plaski, 0.67 dach spadzisty, 1.0 szczyt (trojkat sciany)
 // UV  = sciana: (odleglosc wzdluz sciany, wysokosc); dach: (x,z) w chunku lub (wzdluz kalenicy, po spadku)
 // UV2 = (wysokosc sciany lub dlugosc spadku, styl budynku)
+uniform sampler2DArray roofn : filter_linear_mipmap_anisotropic, repeat_enable;   // wypuklosc dachow z Blendera: 0 dachowka, 1 blacha, 2 papa
 varying vec3 v_nrm;
 varying vec4 v_col;
 varying vec2 v_uv;
@@ -26,14 +27,19 @@ float box_mask(vec2 f, vec2 lo, vec2 hi, float aa) {
 	return a.x * a.y * b.x * b.y;
 }
 
+// Normalna z tekstury na polaci: t = kierunek u, up = w gore polaci.
+vec3 bump(vec3 n, vec3 t, vec3 up, vec2 uv, float layer, float k) {
+	vec3 b = texture(roofn, vec3(uv, layer)).rgb * 2.0 - 1.0;
+	return normalize(t * b.x * k + up * b.y * k + n * max(b.z, 0.2));
+}
+
 void fragment() {
 	float kind = v_col.a;
 	vec3 base = v_col.rgb;
 	vec3 N = normalize(v_nrm);
-	vec3 L = normalize(vec3(-0.5, 0.78, -0.4));
-	float diff = clamp(dot(N, L), 0.0, 1.0);
-	float shade = 0.56 + 0.62 * diff;
 	vec3 col = base;
+	vec3 NB = N;           // normalna z faktura dachu
+	float spec = 0.0;
 	float glow = 0.0;      // swiatlo okien w nocy
 	vec3 glow_col = vec3(1.0, 0.82, 0.45);
 
@@ -103,10 +109,12 @@ void fragment() {
 		}
 	} else if (kind < 0.40) {
 		// dach plaski: papa w pasach, kaluze i osad
+		if (N.y > 0.9) NB = bump(N, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), v_uv * 0.54, 2.0, 0.8);
 		float big = fbm(v_uv * 0.33 + 4.0);
 		col = base * texture(surf, vec3(v_uv * 0.54, float(L_FELT))).rgb * 2.05 * (0.82 + 0.32 * big);
 		col = mix(col, col * vec3(0.90, 0.94, 0.80), smoothstep(0.55, 0.8, fbm(v_uv * 0.8 + 15.0)) * 0.6);
 	} else if (kind < 0.5) {
+		spec = 0.35;
 		// panele fotowoltaiczne
 		vec2 q = v_uv * vec2(4.3, 2.55);
 		vec2 f = fract(q);
@@ -121,6 +129,11 @@ void fragment() {
 		vec2 tuv = sheet ? vec2(v_uv.x, -v_uv.y) * 1.08 : vec2(v_uv.x, -v_uv.y) * 0.844;
 		col = base * texture(surf, vec3(tuv, float(sheet ? L_SHEET : L_TILE))).rgb * 2.1;
 		float len = max(v_uv2.y, 0.2);
+		vec3 up = normalize(vec3(0.0, 1.0, 0.0) - N * N.y + vec3(1e-5));
+		vec3 tn = cross(up, N);
+		tn *= sign(dot(dFdx(v_w) * dFdx(v_uv.x) + dFdy(v_w) * dFdy(v_uv.x), tn) + 1e-9);
+		if (v_uv2.y > 0.05) NB = bump(N, tn, up, tuv, sheet ? 1.0 : 0.0, sheet ? 0.9 : 0.75);
+		spec = sheet ? 0.30 : 0.07;
 		col *= 0.86 + 0.22 * fbm(vec2(v_uv.x * 2.6, v_uv.y * 0.7) + base.rg * 40.0);
 		col = mix(col, col * vec3(0.80, 0.86, 0.68), smoothstep(0.5, 0.8, fbm(v_uv * 1.1 + base.gb * 30.0)) * 0.55);
 		col = mix(col, base * 1.12, smoothstep(len - 0.055, len - 0.035, v_uv.y) * 0.8);       // gasior
@@ -130,7 +143,9 @@ void fragment() {
 		col = base * (0.94 + 0.1 * vnoise(v_uv * 5.0));
 	}
 
-	col *= shade;
+	float vis = sun_vis(v_w, N);
+	col *= day_light(NB, vis);
+	if (spec > 0.0) col += SUN_COL * spec * vis * pow(max(dot(NB, normalize(g_sun_dir + vec3(0.0, 1.0, 0.0))), 0.0), 26.0) * (1.0 - night);
 	// swiatla ulicy (latarnie, reflektory) oswietlaja dolne partie scian, nie dachy ani gorne pietra
 	float reach = (kind < 0.2) ? (1.0 - 0.7 * smoothstep(0.0, 3.5, v_w.y)) : 0.2;
 	col = apply_night_bld(col, v_w.xz, glow, reach);

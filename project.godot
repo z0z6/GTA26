@@ -44,3 +44,35 @@ g_fxtime={
 "type": "float",
 "value": 0.0
 }
+g_sun_tex={
+"type": "sampler2D",
+"value": ""
+}
+g_sun_on={
+"type": "float",
+"value": 0.0
+}
+g_sun_range={
+"type": "float",
+"value": 90.0
+}
+g_sun_dir={
+"type": "vec3",
+"value": Vector3(-0.496, 0.774, -0.397)
+}
+g_sun_o={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+g_sun_u={
+"type": "vec3",
+"value": Vector3(1, 0, 0)
+}
+g_sun_v={
+"type": "vec3",
+"value": Vector3(0, 0, 1)
+}
+g_sun_px={
+"type": "vec2",
+"value": Vector2(1, 1)
+}

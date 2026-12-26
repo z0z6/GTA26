@@ -246,13 +246,11 @@ static func person(kind: String, rng: RandomNumberGenerator, boss := false, look
 ## Drzewo widziane z gory: trzy poziome korony na roznych wysokosciach (paralaksa), rysowane shaders/tree.gdshader.
 static func tree() -> ArrayMesh:
 	var mb := MeshBuilder.new()
-	for q in [[0.55, 1.0, 0.66, 0.0], [0.95, 0.74, 0.88, 0.55], [1.25, 0.42, 1.0, -0.8]]:
-		var pts := []
-		for o in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
-			var v: Vector2 = (o * float(q[1])).rotated(q[3])
-			pts.append(Vector3(v.x, q[0], v.y))
-		var c := Color(q[2], q[2], q[2], 1.0)
-		mb.quad(pts[0], pts[1], pts[2], pts[3], c, Vector3.UP, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+	for k in 3:                                    # cala korona, jej gora i czubek (tools/blender/drzewa.py)
+		var y: float = [0.55, 0.92, 1.22][k]
+		var c: float = [0.92, 1.0, 1.06][k]
+		mb.quad(Vector3(-0.53, y, -0.53), Vector3(0.53, y, -0.53), Vector3(0.53, y, 0.53), Vector3(-0.53, y, 0.53), Color(c, c, c, 1.0), Vector3.UP,
+			Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1), Vector2(k, 0))
 	return mb.to_mesh()
 
 

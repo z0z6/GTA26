@@ -46,14 +46,13 @@ void vertex() {
 
 void fragment() {
 	vec3 N = normalize(v_nrm);
-	vec3 L = normalize(vec3(-0.5, 0.78, -0.4));
-	float diff = clamp(dot(N, L), 0.0, 1.0);
-	float shade = 0.60 + 0.58 * diff;
-	vec3 col = v_col.rgb * tint.rgb * shade;
+	vec3 L = g_sun_dir;
+	float vis = mix(gloss > 0.0 ? 0.12 : 0.42, 1.0, sun_vis(v_w, N));            // w cieniu ludzie i auta zostaja odrobine jasniejsi od ziemi, zeby bylo ich widac
+	vec3 col = v_col.rgb * tint.rgb * day_light(N, vis) * 1.06;
 	if (gloss > 0.0) {
 		vec3 H = normalize(L + vec3(0.0, 1.0, 0.0));
 		col *= 0.90 + 0.14 * vnoise(v_l.xz * 7.0) - 0.16 * (1.0 - smoothstep(0.08, 0.30, v_l.y));      // kurz i bloto przy progach
-		col += vec3(0.50, 0.56, 0.62) * gloss * pow(max(dot(N, H), 0.0), 14.0) * 0.30;
+		col += vec3(0.50, 0.56, 0.62) * gloss * pow(max(dot(N, H), 0.0), 14.0) * 0.30 * vis;
 		if (v_col.a > 0.80 && v_col.a < 0.95)                                                              // szyby: niebo i smuga swiatla
 			col += vec3(0.20, 0.26, 0.31) * gloss * (0.35 + 0.65 * smoothstep(0.42, 0.5, vnoise(v_l.xz * vec2(1.4, 3.6) + 4.0)));
 	} else {
