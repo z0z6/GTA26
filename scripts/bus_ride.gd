@@ -96,6 +96,7 @@ func setup(g, a: String, b: String, rt: Dictionary) -> void:
 	_cam.fov = 44.0
 	_cam.near = 1.0
 	_cam.far = 130.0
+	_cam.cull_mask &= ~2               # bez blizniakow mapy slonca
 	add_child(_cam)
 	_cam.current = true
 	dist = 2.0

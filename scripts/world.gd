@@ -22,6 +22,7 @@ const HALO_SHADER: Shader = preload("res://shaders/lamp_halo.gdshader")
 const SIGN_FONT: Font = preload("res://fonts/Anton-Regular.ttf")
 const BUILDING_SHADER: Shader = preload("res://shaders/building.gdshader")
 
+const OLD_SHADOWS := 4               # warstwa dawnych cieni (wielokaty i plamy): widoczna tylko, gdy mapa slonca jest wylaczona
 const CK := 32
 const BLK := 256
 const COV := 65536                  # przesuniecie warstwy pokrycia w bloku
@@ -98,6 +99,7 @@ func setup(id := "makow") -> void:
 	car_mat = ShaderMaterial.new()
 	car_mat.shader = OBJECT_SHADER
 	car_mat.set_shader_parameter("gloss", 1.0)
+	car_mat.set_shader_parameter("odbicia", preload("res://textures/odbicia.webp"))
 	tree_mat = ShaderMaterial.new()
 	tree_mat.shader = TREE_SHADER
 	tree_mat.set_shader_parameter("crowns", CROWNS)
@@ -112,6 +114,7 @@ func setup(id := "makow") -> void:
 	bshadow_mat.render_priority = -2
 	for m in [ground_mat, road_mat, building_mat]:
 		m.set_shader_parameter("surf", SURF)
+	building_mat.set_shader_parameter("roofn", preload("res://textures/dachy_n.webp"))
 	_tree_mesh = Models.tree()
 	_tshadow_mesh = Models.tree_shadow()
 	_lamp_mesh = Models.lamp()
@@ -611,6 +614,7 @@ func _build_chunk(key: Vector2i) -> void:
 		var si := MeshInstance3D.new()
 		si.mesh = BuildingBuilder.build_shadows(bl, ox, oz)
 		si.material_override = bshadow_mat
+		si.layers = OLD_SHADOWS
 		si.custom_aabb = AABB(Vector3(-12, 0, -12), Vector3(CK + 24, 1, CK + 24))
 		root.add_child(si)
 	var mb := MeshBuilder.new()
@@ -718,7 +722,7 @@ func _build_props(key: Vector2i, root: Node3D, osm: Array) -> void:
 				ms.set_instance_transform(k, tr)
 				ms.set_instance_color(k, col)
 				k += 1
-		_mmi(root, ms, tshadow_mat)
+		_mmi(root, ms, tshadow_mat).layers = OLD_SHADOWS
 		_mmi(root, mm, tree_mat)
 	if lamps.size() > 0:
 		var lm := MultiMesh.new()
@@ -797,12 +801,13 @@ func _tree_mm(mesh: Mesh, n: int) -> MultiMesh:
 	return mm
 
 
-func _mmi(root: Node3D, mm: MultiMesh, mat: Material) -> void:
+func _mmi(root: Node3D, mm: MultiMesh, mat: Material) -> MultiMeshInstance3D:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = mat
 	mmi.custom_aabb = AABB(Vector3(-3, 0, -3), Vector3(CK + 6, 4, CK + 6))
 	root.add_child(mmi)
+	return mmi
 
 
 func _off_road(q: Vector2) -> bool:

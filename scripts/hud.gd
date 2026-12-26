@@ -1020,13 +1020,13 @@ func _pause(sz: Vector2) -> void:
 		_end()
 		return
 	var c := sz * 0.5
-	var r := Rect2(c.x - 220, c.y - 246, 440, 492)
+	var r := Rect2(c.x - 220, c.y - 269, 440, 538)
 	_plate(r, TAR, 12, PAPER, 3)
 	_t("PAUZA", Vector2(c.x, r.position.y + 56), 44, PAPER, 1, FONT_D)
 	var acc = game.accounts
 	_t("Konto: %s" % acc.name_of(acc.current) if acc.current != "" else "Gra bez konta", Vector2(c.x, r.position.y + 84), 18, YELLOW, 1)
 	var y := r.position.y + 100
-	for b in [["Wróć do gry", "wroc_gra"], ["Zapisz grę", "zapisz"], ["Wczytaj grę", "wczytaj"], ["Znani i nielubiani", "nielubiani"], ["Przegląd prasy", "prasa"], ["Zmień konto", "zmien"], ["Menu główne", "menu"]]:
+	for b in [["Wróć do gry", "wroc_gra"], ["Zapisz grę", "zapisz"], ["Wczytaj grę", "wczytaj"], ["Znani i nielubiani", "nielubiani"], ["Przegląd prasy", "prasa"], ["Grafika: %s" % game.sun.mode_name(), "grafika"], ["Zmień konto", "zmien"], ["Menu główne", "menu"]]:
 		_button(Rect2(c.x - 170, y, 340, 40), b[0], b[1], b[1] == "wroc_gra")
 		y += 46
 	var s: Dictionary = game.stats
@@ -1406,6 +1406,8 @@ func _do(a: String) -> void:
 			game.start_game()
 		"wroc_gra":
 			game.state = "play"
+		"grafika":
+			game.sun.cycle()
 		"zin":
 			game.notorious.toggle()
 		"prasa_tryb":

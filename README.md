@@ -74,7 +74,11 @@ Nazwy miejscowości, gmin i powiatów zmienia przy zapisie `tools/nazwy.py`: ka�
 
 ## Grafika
 
-Tekstury mają realną skalę (płyty 50 × 50 cm, kostka 10 × 20 cm, dachówka 32 cm) i światło z północnego zachodu, zgodne z cieniami budynków i drzew.
+Drzewa, nawierzchnie, dachy i odbicia w lakierze są wypiekane w Blenderze z prawdziwej geometrii (`tools/blender/`), w realnej skali: płyty 50 × 50 cm, kostka 10 × 20 cm.
+Cienie liczy na żywo mapa słońca (`scripts/sunmap.gd`): widok miasta od strony słońca, z którym każdy shader porównuje swoje położenie, więc wszystko rzuca cień na wszystko.
+Rano i wieczorem słońce jest niżej i cienie się wydłużają. Zakamarki przyciemnia `shaders/ao.gdshader`. Jakość zmienia się w menu pauzy (Grafika: automatyczna, pełna, lekka, prosta).
+
+Ponowne wypiekanie (ok. 25 min bez karty graficznej): `pip install bpy`, potem w `tools/blender`: `drzewa.py`, `odbicia.py`, `nawierzchnie.py`, `zloz.py` (opis argumentów w każdym pliku).
 Drzewo, pod które wejdzie gracz, rozjaśnia się w całości. Gdy przez kilka sekund brakuje klatek, gra sama obniża rozdzielczość obrazu 3D
 (`_quality()` w `scripts/main.gd`), a interfejs zostaje ostry.
 
@@ -112,6 +116,7 @@ Sceny `--demo`: fight, weapons, chase, cars, boom, map, shop, mission, bus, busm
 | `scripts/bus_ride.gd` | animacja przejazdu autobusem |
 | `scripts/scale_cfg.gd` | skala: metry na kafel, wzrost ludzi, długości aut |
 | `tools/build_world.py`, `make_audio.py`, `make_music.py`, `make_heroes.py`, `make_textures.py`, `make_logo.py` | budowa mapy, synteza dźwięku i tekstur, logo |
+| `tools/blender/` | drzewa, nawierzchnie, dachy i odbicia wypiekane w Blenderze |
 | `shaders/`, `textures/` | nawierzchnie, dachy, woda, drzewa, cienie |
 
 ## Eksport

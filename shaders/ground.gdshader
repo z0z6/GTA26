@@ -135,7 +135,7 @@ void fragment() {
 		sh += texture(covtex, q).r;
 	}
 	sh /= 3.0;
-	col *= 1.0 - 0.26 * clamp(sh, 0.0, 1.0);
+	col *= 1.0 - (g_sun_on > 0.5 ? 0.10 : 0.26) * clamp(sh, 0.0, 1.0);
 
-	ALBEDO = to_lin(apply_night(col, p));
+	ALBEDO = to_lin(apply_night(col * sun_ground(p), p));
 }
