@@ -2,7 +2,7 @@
 Srednia barwa kazdej warstwy zostaje taka jak dotad, wiec miasto nie zmienia palety. python zloz.py <katalog> <stare surfaces.webp> <katalog textures>"""
 import sys, os, numpy as np, cv2
 TMP, OLD, OUT = sys.argv[1:4]; N = 1024; old = cv2.imread(OLD); new = old.copy()
-KONTRAST = {5: .85}; NASYCENIE = {1: .35, 2: .8, 5: .62}        # plyty chodnikowe sa szare, nie pastelowe
+KONTRAST = {3: .7, 5: .85}; NASYCENIE = {1: .35, 2: .8, 5: .62}        # plyty chodnikowe sa szare, nie pastelowe
 for k in range(16):
     p = os.path.join(TMP, f'L{k}.png')
     if not os.path.exists(p): continue

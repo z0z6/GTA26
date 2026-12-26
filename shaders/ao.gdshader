@@ -18,9 +18,9 @@ void fragment() {
 	for (int k = 0; k < 14; k++) {
 		float ring = k < 6 ? 0.0 : 1.0;
 		float r = ring < 0.5 ? 0.055 : 0.24;                       // w kaflach
-		float a = (ring < 0.5 ? (float(k) + ign) / 6.0 : (float(k) - 6.0 + ign) / 8.0) * 3.14159265;
+		float a = (ring < 0.5 ? (float(k) + ign * 0.5) / 6.0 : (float(k) - 6.0 + ign * 0.5) / 8.0) * 3.14159265;
 		if (k >= 6 && (k & 1) == 1) r *= 1.7;
-		r *= 0.70 + 0.60 * fract(ign * 7.13 + float(k) * 0.618);
+		r *= 0.75 + 0.42 * fract(float(k) * 0.618) + 0.12 * ign;
 		vec2 o = vec2(cos(a), sin(a)) * max(r * tile_px, 1.5) * px;
 		float z1 = dz.z / (texture(depth_tex, SCREEN_UV + o).r * dz.x + dz.y);
 		float z2 = dz.z / (texture(depth_tex, SCREEN_UV - o).r * dz.x + dz.y);
@@ -29,6 +29,7 @@ void fragment() {
 		float h = max(h1 + h2, 0.0);
 		occ += h / sqrt(h * h + r * r) * (ring < 0.5 ? 0.075 : 0.085);
 	}
-	float ao = 1.0 - clamp(occ, 0.0, 0.8) * strength;
+	occ = occ * 1.25 * smoothstep(0.08, 0.42, occ);                              // pojedyncze trafienia (slup, dlon) nie licza sie: inaczej wokol latarni widac siatke
+	float ao = 1.0 - clamp(occ, 0.0, 0.7) * strength;
 	ALBEDO = mix(vec3(ao), vec3(1.0), (1.0 - ao) * vec3(0.0, 0.03, 0.10));
 }
